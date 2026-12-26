@@ -187,7 +187,7 @@ function micButton(field, question) {
     try {
       const { transcript } = await api("api/transcribe", form);
       field.value = [field.value.trim(), transcript].filter(Boolean).join(" ").slice(0, field.maxLength);
-      hint.textContent = "Written by Sarvam from your voice. Edit anything that looks off.";
+      hint.textContent = "Written by Sarvam Saaras from your voice. Edit anything that looks off.";
     } catch (error) {
       hint.textContent = error.message;
     }
@@ -239,6 +239,7 @@ function playButton(name, text) {
       player.classList.add("on");
       face("stop");
       label.textContent = "Stop";
+      hint.textContent = "Read aloud by Sarvam Bulbul.";
     } catch {
       if (mine !== audioTurn) return;
       idle();
@@ -330,7 +331,7 @@ async function readAd(file) {
   if (!["image/png", "image/jpeg"].includes(file.type)) return startFreeze("Please use a PNG or JPG picture.");
   if (file.size > MAX_BYTES) return startFreeze("That picture is over 5 MB. Try a smaller one, or type the item instead.");
   const mine = flow;
-  show("Reading the ad", busy("Sarvam is looking for the item and price. This takes a few seconds."),
+  show("Reading the ad", busy("Sarvam Document AI is looking for the item and price. This takes a few seconds."),
     button("Type it instead", () => { flow += 1; editItem({}); }, "quiet"));
   const form = new FormData();
   form.append("file", file, "ad");
@@ -398,7 +399,7 @@ async function frost(item) {
 
 async function askAgain(item) {
   const mine = flow;
-  show("Two quick questions", busy("Sarvam is thinking of two questions."));
+  show("Two quick questions", busy("Sarvam 105B is thinking of two questions."));
   let result;
   try { result = { list: (await api("api/questions", facts(item))).questions }; } catch (e) { result = { list: OUR_QUESTIONS, problem: e.message }; }
   if (mine === flow) ask(item, result);
@@ -417,7 +418,7 @@ function ask(item, { list, problem }) {
       store.setAnswers(item, answers);
       commit();
       const mine = flow;
-      show("Who is behind this?", busy("Sarvam is reading your answers."));
+      show("Who is behind this?", busy("Sarvam Prism is reading your answers."));
       try {
         const result = await api("api/trigger", { ...facts(item), answers });
         if (mine !== flow) return;
@@ -430,12 +431,12 @@ function ask(item, { list, problem }) {
     },
   },
   list.map((question, i) => [h("label", { htmlFor: `answer-${i}` }, question), fields[i], canSpeak && micButton(fields[i], question)]),
-  canSpeak && h("p", { className: "small" }, "Recordings are sent to Sarvam to be written down. We do not keep them."),
+  canSpeak && h("p", { className: "small" }, "Recordings are sent to Sarvam Saaras to be written down. We do not keep them."),
   hint,
   h("button", { type: "submit", className: "primary" }, "Meet the trigger"),
   button("Skip and pick the trigger myself", () => pick(item), "quiet"));
   show("Two quick questions", problem && notice(problem),
-    h("p", { className: "small" }, problem ? "No right answers. These are our own questions, not from Sarvam." : "No right answers. Questions written by Sarvam for this item."),
+    h("p", { className: "small" }, problem ? "No right answers. These are our own questions, not from Sarvam." : "No right answers. Questions written by Sarvam 105B for this item."),
     playButton("Hear the questions", list.join(" ")), form);
 }
 
