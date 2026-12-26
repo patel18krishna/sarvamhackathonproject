@@ -48,6 +48,24 @@ class DailyCap:
             return True
 
 
+class DailyCapEach:
+    """At most `limit` Sarvam calls per day (India time) for each person."""
+
+    def __init__(self, limit: int):
+        self.limit, self.used, self.day = limit, {}, None
+        self.lock = threading.Lock()
+
+    def take(self, who: str) -> bool:
+        today = datetime.now(IST).date()
+        with self.lock:
+            if today != self.day:
+                self.day, self.used = today, {}
+            if self.used.get(who, 0) >= self.limit:
+                return False
+            self.used[who] = self.used.get(who, 0) + 1
+            return True
+
+
 class Cache:
     """Small least-recently-used cache: file hash -> fields read from the ad."""
 

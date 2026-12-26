@@ -5,8 +5,8 @@ from types import SimpleNamespace as NS
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main, sarvam
-from app.limits import Cache, DailyCap, RateLimit
+from app import accounts, main, sarvam
+from app.limits import Cache, DailyCap, DailyCapEach, RateLimit
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 50
 JPG = b"\xff\xd8\xff" + b"0" * 50
@@ -73,6 +73,9 @@ def api(fake, monkeypatch):
     main.app.state.rate = RateLimit(1000)
     main.app.state.cap = DailyCap(1000)
     main.app.state.voice_cap = DailyCap(1000)
+    main.app.state.person_cap = DailyCapEach(1000)
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_PUBLISHABLE_KEY", raising=False)
     monkeypatch.delenv("VOICE_INPUT", raising=False)
     monkeypatch.delenv("VOICE_OUTPUT", raising=False)
     main.app.state.cache = Cache()
@@ -202,9 +205,9 @@ def test_missing_key_is_explained(api, monkeypatch):
 
 
 def test_voice_is_off_unless_switched_on(api, monkeypatch):
-    assert api.get("/api/features").json() == {"listen": False, "speak": False}
+    assert api.get("/api/features").json() == {"listen": False, "speak": False, "accounts": None}
     monkeypatch.setenv("VOICE_INPUT", "on")
-    assert api.get("/api/features").json() == {"listen": True, "speak": False}
+    assert api.get("/api/features").json() == {"listen": True, "speak": False, "accounts": None}
 
 
 WEBM = b"\x1a\x45\xdf\xa3" + b"0" * 50
@@ -262,3 +265,50 @@ def test_page_is_served_without_the_key(api, monkeypatch):
     page = api.get("/")
     assert page.status_code == 200 and "very-secret" not in page.text
     assert api.get("/.env").status_code == 404
+
+
+def test_accounts_are_hidden_until_both_settings_are_there(api, monkeypatch):
+    assert "supabase" not in api.get("/").headers["content-security-policy"]
+    monkeypatch.setenv("SUPABASE_URL", "https://abc.supabase.co/")
+    assert api.get("/api/features").json()["accounts"] is None
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_x")
+    assert api.get("/api/features").json()["accounts"] == {"url": "https://abc.supabase.co", "key": "sb_publishable_x"}
+    assert "connect-src 'self' https://abc.supabase.co;" in api.get("/").headers["content-security-policy"]
+
+
+LEGACY_ADMIN = "x." + base64.urlsafe_b64encode(b'{"role": "service_role"}').decode().rstrip("=") + ".x"
+
+
+@pytest.mark.parametrize("url, key", [
+    ("https://abc.supabase.co", "sb_secret_oops"), ("https://abc.supabase.co", LEGACY_ADMIN),
+    ("https://abc.supabase.co; script-src *", "sb_publishable_x"), ("http://abc.supabase.co", "sb_publishable_x"),
+])
+def test_an_admin_key_or_odd_address_never_reaches_the_browser(api, monkeypatch, url, key):
+    monkeypatch.setenv("SUPABASE_URL", url)
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", key)
+    assert api.get("/api/features").json()["accounts"] is None
+
+
+def test_each_person_has_their_own_daily_cap(api, monkeypatch):
+    main.app.state.person_cap = DailyCapEach(1)
+    monkeypatch.setattr(accounts, "user_id", lambda header: header[7:] or None)
+    ask = lambda who=None: api.post("/api/questions", json=AD, headers={"Authorization": f"Bearer {who}"} if who else {})
+    assert [ask("asha").status_code, ask("ben").status_code, ask().status_code] == [200, 200, 200]
+    assert code(ask("asha")) == code(ask()) == "person_cap"
+
+
+def test_a_token_is_checked_with_supabase_and_a_bad_one_counts_as_a_guest(api, monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://abc.supabase.co")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_x")
+    asked = []
+
+    def get(url, headers, timeout):
+        asked.append(url)
+        if headers["Authorization"] == "Bearer broken":
+            raise accounts.httpx.ConnectError("down")
+        good = headers["Authorization"] == "Bearer good"
+        return NS(status_code=200 if good else 401, json=lambda: {"id": "u1"})
+
+    monkeypatch.setattr(accounts.httpx, "get", get)
+    assert [accounts.user_id(h) for h in ("Bearer good", "Bearer good", "Bearer bad", "Bearer broken", "")] == ["u1", "u1", None, None, None]
+    assert asked == ["https://abc.supabase.co/auth/v1/user"] * 3  # a good answer is remembered

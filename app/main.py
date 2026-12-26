@@ -1,4 +1,5 @@
-"""Frost Jar: serves the page and makes three Sarvam calls. Stores no user data."""
+"""Frost Jar: serves the page and makes the Sarvam calls. Stores no user data itself:
+accounts and their data live in Supabase, which the browser talks to directly."""
 import hashlib
 import logging
 import os
@@ -13,8 +14,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import sarvam
-from app.limits import Cache, DailyCap, RateLimit
+from app import accounts, sarvam
+from app.limits import Cache, DailyCap, DailyCapEach, RateLimit
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -31,6 +32,8 @@ app.state.cache = Cache()
 app.state.spoken = Cache(50)
 # Voice has its own daily limit, so it cannot use up the calls the main flow needs.
 app.state.voice_cap = DailyCap(int(os.environ.get("DAILY_VOICE_CALLS", "100")))
+# And nobody can use up the day for everyone else. Voice and main calls count together here.
+app.state.person_cap = DailyCapEach(int(os.environ.get("DAILY_CALLS_PER_PERSON", "60")))
 
 
 class Problem(Exception):
@@ -79,8 +82,9 @@ async def guard(request: Request, call_next):
     response.headers["Cache-Control"] = "no-cache"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
+    supabase = accounts.settings()
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
+        f"default-src 'self'; connect-src 'self'{' ' + supabase['url'] if supabase else ''}; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
         "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     )
     return response
@@ -114,8 +118,16 @@ def needs(name: str):
     return Depends(check)
 
 
-def call_sarvam(work, fallback: str, cap: Optional[DailyCap] = None):
+def person(request: Request) -> str:
+    """Who to count a call against: the signed-in user, or a guest's IP address."""
+    user = accounts.user_id(request.headers.get("authorization", ""))
+    return f"user:{user}" if user else f"ip:{client_ip(request)}"
+
+
+def call_sarvam(who: str, work, fallback: str, cap: Optional[DailyCap] = None):
     """Count the call, run it, and turn any failure into an honest message."""
+    if not app.state.person_cap.take(who):
+        raise Problem(503, "person_cap", f"You have used your Sarvam calls for today. {fallback}")
     if not (cap or app.state.cap).take():
         raise Problem(503, "daily_cap", f"Today's shared Sarvam limit is used up. {fallback}")
     try:
@@ -152,11 +164,11 @@ class Reasons(Ad):
 
 @app.get("/api/features")
 def features():
-    return {"listen": switched_on("VOICE_INPUT"), "speak": switched_on("VOICE_OUTPUT")}
+    return {"listen": switched_on("VOICE_INPUT"), "speak": switched_on("VOICE_OUTPUT"), "accounts": accounts.settings()}
 
 
 @app.post("/api/read-ad")
-def read_ad(file: UploadFile = File(...), client=Depends(get_client)):
+def read_ad(file: UploadFile = File(...), who: str = Depends(person), client=Depends(get_client)):
     data = file.file.read(MAX_IMAGE_BYTES + 1)
     if len(data) > MAX_IMAGE_BYTES:
         raise Problem(413, "too_big", "That picture is over 5 MB. Try a smaller one.")
@@ -171,6 +183,7 @@ def read_ad(file: UploadFile = File(...), client=Depends(get_client)):
     ad = app.state.cache.get(key)
     if ad is None:
         ad = call_sarvam(
+            who,
             lambda: sarvam.read_ad(client, data, mime),
             "Sarvam could not read this ad. Please type the item and price.",
         )
@@ -179,8 +192,9 @@ def read_ad(file: UploadFile = File(...), client=Depends(get_client)):
 
 
 @app.post("/api/questions")
-def questions(ad: Ad, client=Depends(get_client)):
+def questions(ad: Ad, who: str = Depends(person), client=Depends(get_client)):
     result = call_sarvam(
+        who,
         lambda: sarvam.ask_questions(client, ad.facts()),
         "Sarvam could not write questions just now. Here are two of our own.",
     )
@@ -188,17 +202,18 @@ def questions(ad: Ad, client=Depends(get_client)):
 
 
 @app.post("/api/trigger")
-def trigger(reasons: Reasons, client=Depends(get_client)):
+def trigger(reasons: Reasons, who: str = Depends(person), client=Depends(get_client)):
     state = reasons.facts()
     state["their_answers"] = [a.model_dump() for a in reasons.answers]
     return call_sarvam(
+        who,
         lambda: sarvam.find_trigger(client, state),
         "Sarvam could not name the trigger just now. Which one feels closest?",
     )
 
 
 @app.post("/api/transcribe", dependencies=[needs("VOICE_INPUT")])
-def transcribe(file: UploadFile = File(...), client=Depends(get_client)):
+def transcribe(file: UploadFile = File(...), who: str = Depends(person), client=Depends(get_client)):
     audio = file.file.read(MAX_AUDIO_BYTES + 1)
     if len(audio) > MAX_AUDIO_BYTES:
         raise Problem(413, "too_big", "That recording is too long. Try a shorter one, or type.")
@@ -209,6 +224,7 @@ def transcribe(file: UploadFile = File(...), client=Depends(get_client)):
     else:
         raise Problem(415, "not_audio", "We could not use that recording. Please type your answer.")
     words = call_sarvam(
+        who,
         lambda: sarvam.hear(client, audio, mime),
         "Sarvam could not hear that just now. Please type your answer.",
         app.state.voice_cap,
@@ -221,11 +237,12 @@ class Speech(BaseModel):
 
 
 @app.post("/api/speak", dependencies=[needs("VOICE_OUTPUT")])
-def speak(speech: Speech, client=Depends(get_client)):
+def speak(speech: Speech, who: str = Depends(person), client=Depends(get_client)):
     audio = app.state.spoken.get(speech.text)
     if audio is None:
         speaker = os.environ.get("VOICE_SPEAKER") or "aparna_en_companion"
         audio = call_sarvam(
+            who,
             lambda: sarvam.speak(client, speech.text, speaker),
             "Sarvam could not read this aloud just now.",
             app.state.voice_cap,
@@ -239,4 +256,4 @@ def sample_ad():
     return FileResponse(ROOT / "samples" / "sample_ad.png")
 
 
-app.mount("/",StaticFiles(directory=ROOT / "static", html=True), name="static")
+app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
