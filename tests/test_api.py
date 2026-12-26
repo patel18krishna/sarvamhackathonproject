@@ -59,6 +59,9 @@ def api(fake, monkeypatch):
     monkeypatch.setattr(sarvam, "POLL_SECONDS", 0)
     main.app.state.rate = RateLimit(1000)
     main.app.state.cap = DailyCap(1000)
+    main.app.state.voice_cap = DailyCap(1000)
+    monkeypatch.delenv("VOICE_INPUT", raising=False)
+    monkeypatch.delenv("VOICE_OUTPUT", raising=False)
     main.app.state.cache = Cache()
     main.app.dependency_overrides[main.get_client] = lambda: fake
     yield TestClient(main.app)
@@ -182,6 +185,12 @@ def test_missing_key_is_explained(api, monkeypatch):
     main.app.dependency_overrides.clear()
     monkeypatch.delenv("SARVAM_API_KEY", raising=False)
     assert code(api.post("/api/questions", json=AD)) == "no_key"
+
+
+def test_voice_is_off_unless_switched_on(api, monkeypatch):
+    assert api.get("/api/features").json() == {"listen": False, "speak": False}
+    monkeypatch.setenv("VOICE_INPUT", "on")
+    assert api.get("/api/features").json() == {"listen": True, "speak": False}
 
 
 def test_page_is_served_without_the_key(api, monkeypatch):

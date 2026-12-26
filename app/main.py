@@ -27,6 +27,8 @@ app = FastAPI(title="Frost Jar", docs_url=None, redoc_url=None, openapi_url=None
 app.state.rate = RateLimit(int(os.environ.get("RATE_LIMIT_PER_MINUTE", "20")))
 app.state.cap = DailyCap(int(os.environ.get("DAILY_SARVAM_CALLS", "300")))
 app.state.cache = Cache()
+# Voice has its own daily limit, so it cannot use up the calls the main flow needs.
+app.state.voice_cap = DailyCap(int(os.environ.get("DAILY_VOICE_CALLS", "100")))
 
 
 class Problem(Exception):
@@ -96,9 +98,23 @@ def get_client():
     return make_client(key)
 
 
-def call_sarvam(work, fallback: str):
+def switched_on(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() == "on"
+
+
+def needs(name: str):
+    """Hide an endpoint while its switch is off."""
+
+    def check():
+        if not switched_on(name):
+            raise Problem(404, "off", "This feature is switched off.")
+
+    return Depends(check)
+
+
+def call_sarvam(work, fallback: str, cap: Optional[DailyCap] = None):
     """Count the call, run it, and turn any failure into an honest message."""
-    if not app.state.cap.take():
+    if not (cap or app.state.cap).take():
         raise Problem(503, "daily_cap", f"Today's shared Sarvam limit is used up. {fallback}")
     try:
         return work()
@@ -130,6 +146,11 @@ class Answer(BaseModel):
 
 class Reasons(Ad):
     answers: List[Answer] = Field(min_length=1, max_length=2)
+
+
+@app.get("/api/features")
+def features():
+    return {"listen": switched_on("VOICE_INPUT"), "speak": switched_on("VOICE_OUTPUT")}
 
 
 @app.post("/api/read-ad")

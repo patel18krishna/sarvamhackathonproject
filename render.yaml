@@ -13,3 +13,9 @@ services:
         sync: false
       - key: DAILY_SARVAM_CALLS
         value: "300"
+      - key: DAILY_VOICE_CALLS
+        value: "100"
+      - key: VOICE_INPUT
+        value: "off"
+      - key: VOICE_OUTPUT
+        value: "off"

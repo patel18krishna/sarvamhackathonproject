@@ -15,6 +15,8 @@ let opener; // id of the button that opened the sheet
 let shownAt = 0; // when the sheet last changed, to ignore the second half of a double-click
 let flow = 0; // changes when the sheet closes, so late replies are ignored
 
+let features = {}; // voice switches from the server: { listen, speak }
+
 const GUIDE = {
   siren: {
     name: "Siren", pull: "Discounts and urgency",
@@ -562,3 +564,4 @@ setInterval(() => cards.forEach(({ refresh }) => refresh()), 30000);
 addEventListener("storage", () => { if (!sheet.open) { state = store.load(); render(); } });
 render();
 if (!state.guideDone) guide();
+fetch("api/features").then((r) => r.json()).then((f) => { features = f; }).catch(() => { /* no voice buttons */ });
