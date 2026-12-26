@@ -209,3 +209,12 @@ a { color: var(--ice); text-underline-offset: 3px; }
   *, *::before, *::after, *::backdrop { animation: none !important; transition: none !important; }
   #sky i { display: none; }
 }
+
+/* plain pages: privacy, terms, help, not found */
+.page { padding-bottom: 3rem; background: linear-gradient(#0a1330, #10204a) fixed; }
+.page .logo { font-size: 1.35rem; font-weight: 700; }
+.page .logo a { color: var(--text); text-decoration: none; }
+.page main > * + * { margin-top: .8rem; }
+.page main h2 { margin-top: 1.8rem; font-size: 1.15rem; }
+.page main ul { display: grid; gap: .5rem; padding-left: 1.2rem; list-style: disc; }
+.page .links { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
