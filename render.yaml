@@ -15,6 +15,12 @@ services:
         value: "300"
       - key: DAILY_VOICE_CALLS
         value: "100"
+      - key: DAILY_CALLS_PER_PERSON
+        value: "60"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
       - key: VOICE_INPUT
         value: "on"
       - key: VOICE_OUTPUT
