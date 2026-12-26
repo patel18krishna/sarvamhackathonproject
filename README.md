@@ -2,6 +2,8 @@
 
 **Freeze the want. Save the money.**
 
+**Try it:** https://frost-jar.onrender.com (the first visit can take about a minute while the free server wakes up)
+
 **Resolution:** I will pause before an ad spends my money.
 
 A mobile-first game for people who shop from social media ads. Freeze the thing you want in a block of ice. It thaws over 48 hours. Only then do you decide. Money not spent collects in the Frost Jar.

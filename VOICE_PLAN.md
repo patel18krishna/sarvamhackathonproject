@@ -1,6 +1,6 @@
 # Voice plan
 
-Status: **built on 26 December 2026, both switches off.** Still to do: pick a voice by ear, and test on a real Android phone and iPhone.
+Status: **built on 26 December 2026 and switched on for the live site.** Still to do: test on a real Android phone and iPhone.
 Docs and SDK (`sarvamai` 0.1.52) checked on 26 December 2026. English first. Finish by 28 December.
 
 ## What the user gets
