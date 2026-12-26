@@ -27,6 +27,8 @@ For a quick demo, tap **Try the sample ad**, then **Demo: skip 48 hours**.
 | Document AI (`doc_ai.extract`) | Reads item, price, original price, urgency words and seller from the screenshot | `POST /api/read-ad` |
 | `sarvam-105b` (`chat.completions`) | Writes the two questions for this item | `POST /api/questions` |
 | `sarvam-prism` (`decisions.create`) | Picks the trigger from the answers, with a probability for each | `POST /api/trigger` |
+| Saaras (`speech_to_text.transcribe`, `saaras:v4`) | Writes down a spoken answer, which the user can edit. Optional | `POST /api/transcribe` |
+| Bulbul (`text_to_speech.convert`, `bulbul:v4-flash`) | Reads the two questions and the 48-hour message aloud, only when tapped. Optional | `POST /api/speak` |
 
 Timers, repeat counts, money and streaks are plain code, not AI. If a Sarvam call fails, the app says so and you type the item or pick the trigger yourself. Our own backup questions are labelled as ours.
 
@@ -54,6 +56,15 @@ Read one ad from the command line (results are saved in `outputs/` and reused):
     python scripts/read_ad.py                  # sample ad
     python scripts/read_ad.py path/to/ad.png   # your screenshot
 
+## Voice (optional, English)
+
+Both parts are off until you switch them on in `.env` or in Render:
+
+    VOICE_INPUT=on      # a mic button beside each answer
+    VOICE_OUTPUT=on     # play buttons
+
+`VOICE_SPEAKER` changes the Bulbul voice (default `aparna_en_companion`). The microphone needs HTTPS, except on localhost.
+
 ## Test
 
 The tests use a fake Sarvam client, so they need no key and cost no credits.
@@ -74,7 +85,7 @@ Setting it up by hand instead: build with `pip install -r requirements.txt` and 
 ## Privacy
 
 - Your list, answers, goal and streak are kept in your browser (localStorage). Clearing site data erases them.
-- The server keeps no user data. It passes the screenshot, item details and your answers to Sarvam, and remembers only the fields read from recent screenshots, by file hash, until it restarts.
+- The server keeps no user data. It passes the screenshot, item details, your answers and any voice recordings to Sarvam, and remembers only the fields read from recent screenshots, by file hash, until it restarts.
 - The API key stays on the server.
 
 ## Limits
@@ -82,6 +93,7 @@ Setting it up by hand instead: build with `pip install -r requirements.txt` and 
 - PNG or JPG, up to 5 MB.
 - 20 requests per minute per IP address (`RATE_LIMIT_PER_MINUTE`).
 - 300 Sarvam calls per day for all visitors together, resetting at midnight India time (`DAILY_SARVAM_CALLS`).
+- 100 voice calls per day for all visitors together (`DAILY_VOICE_CALLS`), counted apart from the calls above. Recordings stop at 25 seconds.
 - The same screenshot is read once; repeats come from the cache.
 - These counters live in memory. They reset when the server restarts, and they assume one server process.
 - Items match by name, ignoring case, spaces and punctuation. Two different names for one product count as two items.

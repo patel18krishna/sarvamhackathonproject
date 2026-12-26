@@ -472,6 +472,8 @@ function dropIn(item) {
 
 /* ---------- 4 and 5. thaw and decide ---------- */
 
+const REMINDER = "Two days on, how does it feel? Both answers are good ones.";
+
 function openItem(item) {
   const ice = art.iceBlock(item);
   ice.setMelt(store.melt(item));
@@ -491,7 +493,8 @@ function openItem(item) {
     answers.length > 0 && h("div", { className: "said" }, h("h3", {}, "What you said then"),
       answers.map((a) => [h("p", { className: "small" }, a.question), h("p", {}, a.answer)])),
     !ready && h("p", { className: "center" }, "Still thawing. You can decide when the ice has melted."),
-    ready && h("p", { className: "center" }, "Two days on, how does it feel? Both answers are good ones."),
+    ready && h("p", { className: "center" }, REMINDER),
+    ready && playButton("Hear this", REMINDER),
     ready && h("div", { className: "choices" },
       button("Let it go", () => letGo(item, stage, ice), "choice"),
       button("Still want it", () => choose(item, stage, ice), "choice")),
