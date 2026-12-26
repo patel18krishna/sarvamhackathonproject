@@ -1,21 +1,16 @@
+import * as account from "./account.js";
 import * as art from "./art.js";
+import * as cloud from "./cloud.js";
+import * as data from "./data.js";
+import { commit, state } from "./data.js";
 import * as store from "./store.js";
+import { $, busy, button, calm, clearToast, closeSheet, field, flow, form as simpleForm, h, justShown, newFlow, notice, onSheet, rupees, setCalm, sheet, show, toast, tween, view, wait } from "./ui.js";
 
-const $ = (selector) => document.querySelector(selector);
-const view = $("#view");
-const sheet = $("#sheet");
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const MAX_BYTES = 5 * 1024 * 1024;
-
-let state = store.load();
 let tab = "freezer";
 let cards = []; // functions that refresh each freezer card
-let opener; // id of the button that opened the sheet
-let shownAt = 0; // when the sheet last changed, to ignore the second half of a double-click
-let flow = 0; // changes when the sheet closes, so late replies are ignored
-
-let features = {}; // voice switches from the server: { listen, speak }
+let filter = "all"; // which past decisions to list
+let features = {}; // from the server: { listen, speak, accounts }
 
 const GUIDE = {
   siren: {
@@ -42,49 +37,6 @@ const GUIDE = {
 
 /* ---------- helpers ---------- */
 
-function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
-    else if (key in el && key !== "list") el[key] = value;
-    else el.setAttribute(key, value);
-  }
-  el.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
-  return el;
-}
-const button = (label, onclick, className = "") => h("button", { type: "button", className, onclick }, label);
-const wait = (ms) => new Promise((done) => { setTimeout(done, calm.matches ? 0 : ms); });
-
-/** Run fn(0..1) over ms. Finishes even if the tab is in the background. */
-function tween(ms, fn) {
-  if (calm.matches) { fn(1); return Promise.resolve(); }
-  return new Promise((done) => {
-    const start = performance.now();
-    let over = false;
-    const finish = () => { if (!over) { over = true; fn(1); done(); } };
-    const step = (now) => {
-      if (over) return;
-      const t = Math.min(1, Math.max(0, (now - start) / ms));
-      if (t >= 1) { finish(); return; }
-      fn(t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) ** 2);
-      requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-    setTimeout(finish, ms + 200);
-  });
-}
-
-let toastTimer;
-function toast(text) {
-  $("#toast").textContent = text;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $("#toast").textContent = ""; }, 5000);
-}
-
-function commit() {
-  if (!store.save(state)) toast("Your browser would not save this. Private mode or full storage can cause that.");
-}
-
 async function api(path, body, type = "json") {
   const isForm = body instanceof FormData;
   let response;
@@ -92,11 +44,11 @@ async function api(path, body, type = "json") {
     response = await fetch(path, {
       method: "POST",
       body: isForm ? body : JSON.stringify(body),
-      headers: isForm ? {} : { "Content-Type": "application/json" },
+      headers: { ...cloud.header(), ...(!isForm && { "Content-Type": "application/json" }) },
       signal: AbortSignal.timeout(120000),
     });
   } catch {
-    throw new Error("We could not reach the server. You can carry on by hand.");
+    throw new Error(navigator.onLine ? "We could not reach the server. You can carry on by hand." : "You are offline. You can carry on by hand.");
   }
   if (response.ok && type === "blob") return response.blob();
   const data = await response.json().catch(() => null);
@@ -206,7 +158,7 @@ function micButton(field, question) {
 
 /** A button that reads text aloud. A second tap stops it. */
 function playButton(name, text) {
-  if (!features.speak) return null;
+  if (!features.speak || !state.profile.voice) return null;
   const label = h("span", {}, name);
   const hint = h("span", { className: "small", role: "status" });
   let url = null; // kept, so playing again costs nothing
@@ -251,41 +203,6 @@ function playButton(name, text) {
   return h("div", { className: "voice" }, player, hint);
 }
 
-/* ---------- sheet ---------- */
-
-function show(title, ...content) {
-  quiet();
-  const heading = h("h2", { id: "sheet-title", tabIndex: -1 }, title);
-  sheet.replaceChildren(
-    h("div", { className: "sheet-top" }, heading,
-      h("button", { type: "button", className: "round", ariaLabel: "Close", onclick: closeSheet }, art.icon("close"))),
-    ...content.flat(Infinity).filter(Boolean),
-  );
-  if (!sheet.open) {
-    opener = document.activeElement?.id;
-    sheet.showModal();
-  }
-  shownAt = performance.now();
-  sheet.scrollTop = 0;
-  heading.focus({ preventScroll: true });
-}
-function closeSheet() {
-  quiet();
-  if (sheet.open) sheet.close();
-  if (!sheet.firstChild) return; // already tidied: the close event arrives later
-  flow += 1;
-  sheet.replaceChildren();
-  render();
-  (document.getElementById(opener) || view).focus({ preventScroll: true });
-}
-sheet.addEventListener("click", (event) => {
-  if (performance.now() - shownAt < 400) { event.preventDefault(); event.stopPropagation(); }
-}, true);
-sheet.addEventListener("close", () => { if (!sheet.open) closeSheet(); }); // Escape key
-
-const notice = (text) => h("p", { className: "notice", role: "alert" }, text);
-const busy = (text) => h("div", { className: "busy", role: "status" }, art.icon("flake"), h("p", {}, text));
-
 /* ---------- 1. freeze ---------- */
 
 function startFreeze(message) {
@@ -300,18 +217,18 @@ function startFreeze(message) {
     h("label", { htmlFor: "ad-file", className: "drop" }, art.icon("photo"), h("strong", {}, "Choose a screenshot"), h("span", {}, "PNG or JPG, up to 5 MB")),
     button("Type it instead", () => editItem({}), "quiet"),
     button("Try the sample ad", trySample, "quiet"),
-    h("p", { className: "small" }, "Your screenshot is sent to Sarvam to read the item and price. Your list stays in this browser."));
+    h("p", { className: "small" }, `Your screenshot is sent to Sarvam to read the item and price. ${cloud.user() ? "Your list is saved in your account." : "Your list stays in this browser."}`));
 }
 
 async function trySample() {
-  const mine = flow;
+  const mine = flow();
   try {
     const response = await fetch("sample-ad.png");
     if (!response.ok) throw new Error();
     const file = await response.blob();
-    if (mine === flow) readAd(file);
+    if (mine === flow()) readAd(file);
   } catch {
-    if (mine === flow) startFreeze("The sample ad did not load. Try your own screenshot.");
+    if (mine === flow()) startFreeze("The sample ad did not load. Try your own screenshot.");
   }
 }
 
@@ -330,22 +247,22 @@ async function thumbnail(file) {
 async function readAd(file) {
   if (!["image/png", "image/jpeg"].includes(file.type)) return startFreeze("Please use a PNG or JPG picture.");
   if (file.size > MAX_BYTES) return startFreeze("That picture is over 5 MB. Try a smaller one, or type the item instead.");
-  const mine = flow;
+  const mine = flow();
   show("Reading the ad", busy("Sarvam Document AI is looking for the item and price. This takes a few seconds."),
-    button("Type it instead", () => { flow += 1; editItem({}); }, "quiet"));
+    button("Type it instead", () => { newFlow(); editItem({}); }, "quiet"));
   const form = new FormData();
   form.append("file", file, "ad");
   const thumb = await thumbnail(file);
   try {
     const ad = await api("api/read-ad", form);
-    if (mine === flow) editItem({ name: ad.item_name && store.knownName(state, ad.item_name), adName: ad.item_name, price: ad.price_inr, mrp: ad.original_price_inr, urgency: ad.urgency_text, thumb, read: true });
+    if (mine === flow()) editItem({ name: ad.item_name && store.knownName(state, ad.item_name), adName: ad.item_name, price: ad.price_inr, mrp: ad.original_price_inr, urgency: ad.urgency_text, thumb, read: true });
   } catch (error) {
-    if (mine === flow) editItem({ thumb, problem: error.message });
+    if (mine === flow()) editItem({ thumb, problem: error.message, retry: () => readAd(file) });
   }
   return undefined;
 }
 
-function editItem({ name, adName, price, mrp, urgency, thumb, read, problem }) {
+function editItem({ name, adName, price, mrp, urgency, thumb, read, problem, retry }) {
   const nameInput = h("input", { id: "item-name", type: "text", required: true, maxLength: 120, value: name || "", autocomplete: "off" });
   const priceInput = h("input", { id: "item-price", type: "number", required: true, min: "1", max: "99999999", step: "any", inputMode: "decimal", value: price ?? "" });
   const again = h("p", { className: "small", role: "status" });
@@ -372,6 +289,7 @@ function editItem({ name, adName, price, mrp, urgency, thumb, read, problem }) {
   h("button", { type: "submit", className: "primary" }, art.icon("flake"), "Freeze it"));
   show(read ? "Is this right?" : "What caught your eye?",
     problem && notice(problem),
+    retry && button("Try reading it again", retry, "quiet"),
     read && h("p", { className: "small" }, "Read from your screenshot by Sarvam Document AI. Fix anything that looks off."),
     form);
 }
@@ -382,7 +300,7 @@ const OUR_QUESTIONS = ["What was going on when you saw this ad?", "What would yo
 const facts = (item) => ({ item: item.name, price: item.price, urgency_text: item.urgency, seen_count: item.seen });
 
 async function frost(item) {
-  const mine = flow;
+  const mine = flow();
   const ice = art.iceBlock(item);
   const target = store.melt(item);
   ice.setMelt(1);
@@ -394,40 +312,30 @@ async function frost(item) {
   await tween(1500, (t) => ice.setMelt(1 + (target - 1) * t));
   await wait(700);
   const result = await questions;
-  if (mine === flow) ask(item, result);
+  if (mine === flow()) ask(item, result);
 }
 
 async function askAgain(item) {
-  const mine = flow;
+  const mine = flow();
   show("Two quick questions", busy("Sarvam 105B is thinking of two questions."));
   let result;
   try { result = { list: (await api("api/questions", facts(item))).questions }; } catch (e) { result = { list: OUR_QUESTIONS, problem: e.message }; }
-  if (mine === flow) ask(item, result);
+  if (mine === flow()) ask(item, result);
 }
 
 function ask(item, { list, problem }) {
   const fields = list.map((question, i) => h("textarea", { id: `answer-${i}`, rows: 2, maxLength: 500 }));
   const hint = h("p", { className: "small", role: "alert" });
-  const canSpeak = features.listen && recordingType();
+  const canSpeak = features.listen && state.profile.voice && recordingType();
   const form = h("form", {
-    onsubmit: async (event) => {
+    onsubmit: (event) => {
       event.preventDefault();
       if (form.querySelector("[data-busy]")) { hint.textContent = "Your spoken answer is not finished. Stop the recording, or give it a moment."; return; }
       const answers = list.map((question, i) => ({ question, answer: fields[i].value.trim() })).filter((a) => a.answer);
       if (!answers.length) { hint.textContent = "A few words for either question is enough."; fields[0].focus(); return; }
       store.setAnswers(item, answers);
       commit();
-      const mine = flow;
-      show("Who is behind this?", busy("Sarvam Prism is reading your answers."));
-      try {
-        const result = await api("api/trigger", { ...facts(item), answers });
-        if (mine !== flow) return;
-        store.setTrigger(item, result.trigger, "sarvam");
-        commit();
-        reveal(item, result);
-      } catch (error) {
-        if (mine === flow) pick(item, error.message);
-      }
+      askPrism(item, answers);
     },
   },
   list.map((question, i) => [h("label", { htmlFor: `answer-${i}` }, question), fields[i], canSpeak && micButton(fields[i], question)]),
@@ -436,11 +344,26 @@ function ask(item, { list, problem }) {
   h("button", { type: "submit", className: "primary" }, "Meet the trigger"),
   button("Skip and pick the trigger myself", () => pick(item), "quiet"));
   show("Two quick questions", problem && notice(problem),
+    problem && button("Ask Sarvam again", () => askAgain(item), "quiet"),
     h("p", { className: "small" }, problem ? "No right answers. These are our own questions, not from Sarvam." : "No right answers. Questions written by Sarvam 105B for this item."),
     playButton("Hear the questions", list.join(" ")), form);
 }
 
 /* ---------- 3. meet the trigger ---------- */
+
+async function askPrism(item, answers) {
+  const mine = flow();
+  show("Who is behind this?", busy("Sarvam Prism is reading your answers."));
+  try {
+    const result = await api("api/trigger", { ...facts(item), answers });
+    if (mine !== flow()) return;
+    store.setTrigger(item, result.trigger, "sarvam");
+    commit();
+    reveal(item, result);
+  } catch (error) {
+    if (mine === flow()) pick(item, error.message, () => askPrism(item, answers));
+  }
+}
 
 function reveal(item, sarvam) {
   const name = store.triggerOf(item);
@@ -454,11 +377,13 @@ function reveal(item, sarvam) {
     h("p", { className: "center" }, who.line),
     h("p", { className: "small center" }, sarvam ? `Sarvam Prism read your answers: ${percent}% ${who.name}.` : "You picked this one."),
     button("Into the freezer", () => { closeSheet(); dropIn(item); }, "primary"),
+    calendarButton(item),
     button("Feels wrong? Pick another", () => pick(item), "quiet"));
 }
 
-function pick(item, problem) {
+function pick(item, problem, retry) {
   show("Which one feels closest?", problem && notice(problem),
+    retry && button("Try Sarvam again", retry, "quiet"),
     h("div", { className: "picker" }, store.TRIGGERS.map((name) =>
       h("button", { type: "button", onclick: () => { store.setTrigger(item, name, "you"); commit(); reveal(item); } },
         art.character(name), h("strong", {}, GUIDE[name].name), h("span", {}, GUIDE[name].pull)))));
@@ -484,12 +409,6 @@ function openItem(item) {
   const ready = store.isReady(item);
   const trigger = store.triggerOf(item);
   const answers = store.answersOf(item);
-  const remove = button("Added by mistake? Remove it", () => {
-    if (remove.dataset.sure) { store.removeItem(state, item); commit(); closeSheet(); toast("Removed."); return; }
-    remove.dataset.sure = "yes";
-    shownAt = performance.now();
-    remove.textContent = "Tap again to remove it";
-  }, "quiet");
   show(item.name, stage,
     h("p", { className: "center" }, h("strong", {}, rupees.format(item.price)), ` · ${seenText(item.seen)} · ${timeLeft(item)}`),
     trigger && h("p", { className: "who" }, art.character(trigger), h("span", {}, `${GUIDE[trigger].name}: ${GUIDE[trigger].pull.toLowerCase()}`)),
@@ -502,7 +421,80 @@ function openItem(item) {
       button("Let it go", () => letGo(item, stage, ice), "choice"),
       button("Still want it", () => choose(item, stage, ice), "choice")),
     !ready && store.needsTrigger(item) && button("Meet the trigger", () => askAgain(item), "primary"),
-    remove);
+    !ready && calendarButton(item),
+    itemButtons(item, () => openItem(item)));
+}
+
+/** A decision from the past. */
+function openPast(item) {
+  const trigger = store.triggerOf(item);
+  const answers = store.answersOf(item);
+  show(item.name,
+    h("p", {}, h("strong", {}, rupees.format(item.price)), ` · ${seenText(item.seen)}`),
+    h("p", { className: "pull" }, `${OUTCOME[item.status]} on ${day.format(item.decidedAt)}`),
+    trigger && h("p", { className: "who" }, art.character(trigger), h("span", {}, `${GUIDE[trigger].name}: ${GUIDE[trigger].pull.toLowerCase()}`)),
+    answers.length > 0 && h("div", { className: "said" }, h("h3", {}, "What you said then"),
+      answers.map((a) => [h("p", { className: "small" }, a.question), h("p", {}, a.answer)])),
+    itemButtons(item, () => openPast(item)));
+}
+const OUTCOME = { let_go: "Let go", bought: "Chosen, not chased" };
+const day = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric" });
+
+function itemButtons(item, back) {
+  const remove = confirmButton("Delete this item", "Tap again to delete it", () => {
+    const undo = store.removeItem(state, item);
+    commit();
+    closeSheet();
+    toast("Deleted.", () => { undo(); commit(); render(); });
+  });
+  return h("div", { className: "pair" }, button("Edit name or price", () => correct(item, back), "quiet"), remove);
+}
+
+/** A button that needs a second tap. */
+function confirmButton(label, sure, work) {
+  const el = button(label, () => {
+    if (el.dataset.sure) { work(); return; }
+    el.dataset.sure = "yes";
+    justShown();
+    el.textContent = sure;
+  }, "quiet");
+  return el;
+}
+
+function correct(item, back) {
+  const name = field("item-name", "What is it?", { maxLength: 120, value: item.name, autocomplete: "off" });
+  const price = field("item-price", "Price in rupees", { type: "number", min: "1", max: "99999999", step: "any", inputMode: "decimal", value: item.price });
+  show("Edit item", simpleForm([name, price], "Save", () => {
+    if (!store.sameName(name[1].value)) throw new Error("Please type the item's name.");
+    Object.assign(item, { name: name[1].value.trim(), price: Number(price[1].value) });
+    commit();
+    back();
+  }), button("Cancel", back, "quiet"));
+}
+
+/* A calendar file with one event when the 48 hours are over. Made here, sent nowhere. */
+const calendarButton = (item) => button("Add the 48-hour reminder to my calendar", () => {
+  const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d+/g, "");
+  const safe = (text) => text.replace(/[\\;,]/g, "\\$&").replace(/\s+/g, " ");
+  const at = item.frozenAt + store.HOLD_MS;
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Frost Jar//EN", "BEGIN:VEVENT", `UID:${item.id}@frost-jar`, `DTSTAMP:${stamp(Date.now())}`,
+    `DTSTART:${stamp(at)}`, `DTEND:${stamp(at + 15 * 60000)}`, `SUMMARY:${safe(`Ready to decide: ${item.name}`)}`,
+    `DESCRIPTION:${safe("Your 48 hours are up. Let it go or buy it: both answers are good ones.")} ${location.origin}/`,
+    "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Ready to decide", "TRIGGER:PT0M", "END:VALARM", "END:VEVENT", "END:VCALENDAR"];
+  account.download(`frost-jar-${item.id}.ics`, "text/calendar", lines.map(fold).join("\r\n") + "\r\n");
+  toast("Reminder file saved. Open it to add it to your calendar.");
+}, "quiet");
+/** Calendar lines may be at most 75 bytes; longer ones continue after a space. */
+function fold(line) {
+  const parts = [""];
+  let bytes = 0;
+  for (const letter of line) {
+    const size = new TextEncoder().encode(letter).length;
+    if (bytes + size > 73) { parts.push(""); bytes = 0; }
+    parts[parts.length - 1] += letter;
+    bytes += size;
+  }
+  return parts.join("\r\n ");
 }
 
 function decisionScreen(item, outcome, title, stage) {
@@ -527,7 +519,7 @@ async function letGo(item, stage, ice) {
   jar.setLevel(before);
   stage.append(h("div", { className: "stage-jar" }, jar));
 
-  if (calm.matches) broken.remove();
+  if (calm()) broken.remove();
   else {
     broken.shards.forEach(({ node, x, y }, i) => node.animate(
       [{ transform: "none", opacity: 1 },
@@ -547,12 +539,12 @@ async function letGo(item, stage, ice) {
     }
   }
   await wait(1200);
-  const total = store.notSpent(state);
-  jar.setLevel(state.goal ? store.jarLevel(state) : 0.300);
+  const goal = store.goalNow(state);
+  jar.setLevel(goal ? store.jarLevel(state) : 0.300);
   result.replaceChildren(
     h("p", { className: "win" }, `${rupees.format(item.price)} not spent`),
-    h("p", {}, state.goal
-      ? `Your Frost Jar for “${state.goal.name}” now holds ${rupees.format(total)} of ${rupees.format(state.goal.amount)}.`
+    h("p", {}, goal
+      ? `Your Frost Jar for “${goal.name}” now holds ${rupees.format(store.towardsGoal(state))} of ${rupees.format(goal.amount)}.`
       : "Name a goal in the Jar tab and these coins will count towards it."));
 }
 
@@ -588,11 +580,14 @@ function freezerView() {
     return h("li", {}, card);
   }));
   const thawing = items.some((i) => !store.isReady(i));
+  const ready = items.filter((i) => store.isReady(i)).length;
   return [
     h("h2", {}, "Freezer"),
+    state.profile.name && h("p", { className: "pull" }, `Hello, ${state.profile.name}`),
+    ready > 0 && h("p", { className: "badge-line" }, ready === 1 ? "1 item is ready to decide" : `${ready} items are ready to decide`),
     items.length ? grid : h("div", { className: "empty" }, art.iceBlock({ thumb: null }),
       h("p", {}, h("strong", {}, "Nice and quiet in here.")), h("p", {}, "When an ad tempts you, freeze it. You can decide in 48 hours.")),
-    thawing && button("Demo: skip 48 hours", skip, "demo"),
+    thawing && (!cloud.user() || state.profile.demo) && button("Demo: skip 48 hours", skip, "demo"),
     h("div", { className: "cta" }, h("button", { type: "button", id: "freeze", className: "primary big", onclick: () => startFreeze() }, art.icon("flake"), "Freeze a want")),
   ];
 }
@@ -607,15 +602,15 @@ async function skip(event) {
   toast("Demo: 48 hours skipped. Open a block to decide.");
 }
 
-function goalForm() {
-  const name = h("input", { id: "goal-name", type: "text", required: true, maxLength: 40, value: state.goal?.name || "", placeholder: "Trip", autocomplete: "off" });
-  const amount = h("input", { id: "goal-amount", type: "number", required: true, min: "1", max: "99999999", inputMode: "numeric", value: state.goal?.amount || "", placeholder: "15000" });
+function goalForm(goal) {
+  const name = h("input", { id: "goal-name", type: "text", required: true, maxLength: 40, value: goal?.name || "", placeholder: "Trip", autocomplete: "off" });
+  const amount = h("input", { id: "goal-amount", type: "number", required: true, min: "1", max: "99999999", inputMode: "numeric", value: goal?.amount || "", placeholder: "15000" });
   return h("form", {
     className: "panel",
     onsubmit: (event) => {
       event.preventDefault();
       if (!name.value.trim()) { name.value = ""; name.reportValidity(); return; }
-      state.goal = { name: name.value.trim(), amount: Number(amount.value) };
+      store.setGoal(state, name.value.trim(), Number(amount.value));
       commit();
       if (sheet.open) closeSheet(); else render();
       toast("Goal set.");
@@ -623,26 +618,67 @@ function goalForm() {
   },
   h("label", { htmlFor: "goal-name" }, "What would you rather have?"), name,
   h("label", { htmlFor: "goal-amount" }, "Amount in rupees"), amount,
-  h("button", { type: "submit", className: "primary" }, "Set my goal"));
+  h("button", { type: "submit", className: "primary" }, goal ? "Save goal" : "Set my goal"));
+}
+
+function deleteGoal(goal) {
+  const undo = store.removeGoal(state, goal);
+  commit();
+  if (sheet.open) closeSheet(); else render();
+  toast("Goal deleted. Your decisions are still here.", () => { undo(); commit(); render(); });
+}
+function markReached() {
+  const goal = store.goalNow(state);
+  store.reachGoal(state);
+  commit();
+  if (sheet.open) closeSheet(); else render();
+  toast(`“${goal.name}” is reached. Name the next one when you like.`);
+}
+function manageGoal() {
+  const goal = store.goalNow(state);
+  show("Your goal", goalForm(goal),
+    store.jarLevel(state) < 1 && confirmButton("Mark as reached", "Not full yet. Tap again to mark it reached", markReached),
+    confirmButton("Delete this goal", "Tap again to delete it", () => deleteGoal(goal)));
+}
+
+const FILTERS = { all: "All", let_go: "Let go", bought: "Bought" };
+function historyList() {
+  const past = store.decided(state);
+  if (!past.length) return h("p", { className: "center" }, "No decisions yet. They will show up here once something thaws.");
+  const some = past.filter((item) => filter === "all" || item.status === filter);
+  return [
+    h("div", { className: "filters", role: "group", ariaLabel: "Show" }, Object.entries(FILTERS).map(([key, label]) =>
+      h("button", { type: "button", id: `filter-${key}`, ariaPressed: String(filter === key), onclick: () => { filter = key; render(); $(`#filter-${key}`).focus(); } }, label))),
+    some.length
+      ? h("ul", { className: "past" }, some.map((item) => h("li", {}, h("button", { type: "button", id: `past-${item.id}`, onclick: () => openPast(item) },
+        h("span", {}, h("strong", {}, item.name), OUTCOME[item.status]), h("span", {}, rupees.format(item.price))))))
+      : h("p", { className: "center" }, filter === "bought" ? "Nothing bought after a pause yet." : "Nothing let go yet."),
+  ];
 }
 
 function jarView() {
   const total = store.notSpent(state);
+  const goal = store.goalNow(state);
   const level = store.jarLevel(state);
+  const reached = store.goalsReached(state);
   const jar = art.jar();
-  jar.setLevel(state.goal ? level : total ? 0.300 : 0);
-  const past = store.decided(state);
+  jar.setLevel(goal ? level : total ? 0.300 : 0);
   return [
-    h("h2", {}, "Frost Jar"), state.goal && h("p", { className: "pull" }, `Goal: ${state.goal.name}`),
+    h("h2", {}, "Frost Jar"), goal && h("p", { className: "pull" }, `Goal: ${goal.name}`),
     h("div", { className: "jar-box" }, jar,
       h("p", { className: total ? "win" : "chosen" }, `${rupees.format(total)} not spent`),
-      state.goal && h("p", {}, `${Math.floor(level * 100)}% of ${rupees.format(state.goal.amount)}`),
-      state.goal && level >= 1 && h("p", { className: "win" }, "That is the size of your whole goal.")),
-    state.goal ? button("Change goal", () => show("Change goal", goalForm()), "quiet") : [h("p", { className: "center" }, "Name something you would love. It fills with the price of each item you let go."), goalForm()],
+      goal && h("p", {}, reached.length
+        ? `${rupees.format(store.towardsGoal(state))} of ${rupees.format(goal.amount)} for this goal (${Math.floor(level * 100)}%)`
+        : `${Math.floor(level * 100)}% of ${rupees.format(goal.amount)}`),
+      goal && level >= 1 && h("p", { className: "win" }, "That is the size of your whole goal.")),
+    goal && level >= 1 && button("Mark it reached and start the next", markReached, "primary"),
+    goal ? button("Change goal", manageGoal, "quiet")
+      : [h("p", { className: "center" }, reached.length ? "What is next? It starts with anything left over." : "Name something you would love. It fills with the price of each item you let go."), goalForm()],
+    reached.length > 0 && [h("h3", {}, "Goals reached"), h("ul", { className: "past" }, reached.map((g) => h("li", {},
+      h("span", {}, h("strong", {}, g.name), day.format(g.reachedAt)),
+      h("span", { className: "end" }, rupees.format(g.amount), h("button", { type: "button", className: "link", ariaLabel: `Delete the goal ${g.name}`, onclick: () => deleteGoal(g) }, "Delete")))))],
     h("h3", {}, "Your decisions"),
-    past.length
-      ? h("ul", { className: "past" }, past.map((item) => h("li", {}, h("span", {}, h("strong", {}, item.name), item.status === "let_go" ? "Let go" : "Chosen, not chased"), h("span", {}, rupees.format(item.price)))))
-      : h("p", { className: "center" }, "No decisions yet. They will show up here once something thaws."),
+    historyList(),
     h("p", { className: "small" }, "“Not spent” is the price of what you let go. It is not money moved into savings."),
   ];
 }
@@ -668,16 +704,40 @@ function triggersView() {
   ];
 }
 
-const VIEWS = { freezer: freezerView, jar: jarView, triggers: triggersView };
+const VIEWS = { freezer: freezerView, jar: jarView, triggers: triggersView, you: () => account.youView() };
+let screen = "loading"; // loading | welcome | app
 
-function render() {
+export function go(next) {
+  screen = next;
+  render();
+  scrollTo(0, 0);
+}
+
+export function render() {
+  // Keep anything half-typed: a sync can redraw the page at any moment.
+  const typed = [...view.querySelectorAll("input:not([type=checkbox])")].filter((i) => i.id && i.value !== i.defaultValue).map((i) => [i.id, i.value]);
+  const focused = view.contains(document.activeElement) && document.activeElement.id;
   cards = [];
-  view.replaceChildren(...VIEWS[tab]().flat(Infinity).filter(Boolean));
+  setCalm(state.profile.calm);
+  document.body.dataset.screen = screen;
+  const inApp = screen === "app";
+  view.replaceChildren(...(inApp ? [account.banner(), VIEWS[tab]()] : [account.outside(screen)]).flat(Infinity).filter(Boolean));
+  typed.forEach(([id, value]) => { const input = document.getElementById(id); if (input && view.contains(input)) input.value = value; });
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   document.querySelectorAll("nav button").forEach((b) => {
     if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
+  showReady();
   const days = store.streak(state);
   $("#streak").replaceChildren(art.icon("flake"), h("span", { title: "Cool streak: days in a row with a freeze or a decision" }, days ? `${days} day streak` : "No streak"));
+}
+
+/** The number on the Freezer tab: items ready to decide. */
+function showReady() {
+  const ready = store.frozen(state).filter((i) => store.isReady(i)).length;
+  const nav = $("nav [data-tab=freezer]");
+  nav.querySelector(".badge")?.remove();
+  if (ready) nav.append(h("span", { className: "badge" }, String(ready), h("span", { className: "visually-hidden" }, " ready to decide")));
 }
 
 /* ---------- first-run guide ---------- */
@@ -687,7 +747,7 @@ const STEPS = [
   ["Meet the trigger", "Answer two kind questions and see who was pulling you.", () => art.character("siren")],
   ["Decide when it thaws", "After 48 hours, let it go and fill your Frost Jar, or buy it because you chose to.", () => { const j = art.jar(); j.setLevel(0.6); return j; }],
 ];
-function guide(step = 0) {
+export function guide(step = 0) {
   const [title, text, picture] = STEPS[step];
   const last = step === STEPS.length - 1;
   state.guideDone = true;
@@ -695,7 +755,7 @@ function guide(step = 0) {
   show(title, h("div", { className: "stage" }, picture()), h("p", { className: "center" }, text),
     h("p", { className: "small center" }, `Step ${step + 1} of ${STEPS.length}`),
     button(last ? "Got it" : "Next", () => (last ? closeSheet() : guide(step + 1)), "primary"),
-    step > 0 && button("Back", () => guide(step - 1), "quiet"));
+    h("div", { className: "pair" }, step > 0 && button("Back", () => guide(step - 1), "quiet"), !last && button("Skip", closeSheet, "quiet")));
 }
 
 /* ---------- start ---------- */
@@ -706,12 +766,41 @@ $("#sky").append(art.night(), ...Array.from({ length: 14 }, (_, i) => {
   return flake;
 }));
 document.querySelectorAll("nav button").forEach((b) => {
-  b.prepend(art.icon({ freezer: "flake", jar: "jar", triggers: "mask" }[b.dataset.tab]));
-  b.addEventListener("click", () => { tab = b.dataset.tab; $("#toast").textContent = ""; render(); scrollTo(0, 0); view.focus({ preventScroll: true }); });
+  b.prepend(art.icon({ freezer: "flake", jar: "jar", triggers: "mask", you: "person" }[b.dataset.tab]));
+  b.addEventListener("click", () => { tab = b.dataset.tab; clearToast(); render(); scrollTo(0, 0); view.focus({ preventScroll: true }); });
 });
 $("#help").addEventListener("click", () => guide());
-setInterval(() => cards.forEach(({ refresh }) => refresh()), 30000);
-addEventListener("storage", () => { if (!sheet.open) { state = store.load(); render(); } });
-render();
-if (!state.guideDone) guide();
-fetch("api/features").then((r) => r.json()).then((f) => { features = f; }).catch(() => { /* no voice buttons */ });
+setInterval(() => { cards.forEach(({ refresh }) => refresh()); showReady(); }, 30000);
+onSheet({ leave: quiet, closed: () => { render(); data.syncIfOld(); } });
+data.onChange(() => { if (!sheet.open) render(); });
+
+/** Show the app for whoever is using it now. */
+export function openApp() {
+  tab = "freezer";
+  go("app");
+  if (!state.guideDone) guide();
+}
+
+addEventListener("storage", () => { // another tab changed something
+  if (sheet.open) return;
+  if (cloud.changedElsewhere()) { location.reload(); return; }
+  if (screen === "app") { data.openLocal(); render(); }
+});
+
+const FEATURES = "frostjar.features";
+async function begin() {
+  const isLink = location.hash.includes("access_token=") || location.hash.includes("error_code=");
+  const known = !isLink && data.openLocal();
+  if (known) openApp(); else go("loading");
+  try {
+    const response = await fetch("api/features");
+    if (!response.ok) throw new Error();
+    features = await response.json();
+    localStorage.setItem(FEATURES, JSON.stringify(features));
+  } catch {
+    try { features = JSON.parse(localStorage.getItem(FEATURES)) || {}; } catch { /* no voice, no accounts */ }
+  }
+  if (features.accounts) cloud.setUp(features.accounts);
+  if (known) { if (!sheet.open) render(); data.sync(); } else account.start();
+}
+begin();

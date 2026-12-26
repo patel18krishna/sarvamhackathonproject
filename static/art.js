@@ -18,6 +18,7 @@ const ICONS = {
   play: '<path d="M8 5v14l11-7z"/>',
   stop: '<path d="M7 7h10v10H7z"/>',
   photo: '<path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4M15.500 9.500h.01"/>',
+  person: '<path d="M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4.500 20c1-4 4-5.500 7.500-5.500s6.500 1.500 7.500 5.500"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
 };
 export const icon = (name) => svg("0 0 24 24", `<g fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</g>`, "icon");
