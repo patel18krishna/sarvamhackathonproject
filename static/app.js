@@ -12,6 +12,7 @@ let state = store.load();
 let tab = "freezer";
 let cards = []; // functions that refresh each freezer card
 let opener; // id of the button that opened the sheet
+let shownAt = 0; // when the sheet last changed, to ignore the second half of a double-click
 let flow = 0; // changes when the sheet closes, so late replies are ignored
 
 const GUIDE = {
@@ -120,6 +121,7 @@ function show(title, ...content) {
     opener = document.activeElement?.id;
     sheet.showModal();
   }
+  shownAt = performance.now();
   sheet.scrollTop = 0;
   heading.focus({ preventScroll: true });
 }
@@ -131,6 +133,9 @@ function closeSheet() {
   render();
   (document.getElementById(opener) || view).focus({ preventScroll: true });
 }
+sheet.addEventListener("click", (event) => {
+  if (performance.now() - shownAt < 400) { event.preventDefault(); event.stopPropagation(); }
+}, true);
 sheet.addEventListener("close", () => { if (!sheet.open) closeSheet(); }); // Escape key
 
 const notice = (text) => h("p", { className: "notice", role: "alert" }, text);
@@ -331,6 +336,7 @@ function openItem(item) {
   const remove = button("Added by mistake? Remove it", () => {
     if (remove.dataset.sure) { store.removeItem(state, item); commit(); closeSheet(); toast("Removed."); return; }
     remove.dataset.sure = "yes";
+    shownAt = performance.now();
     remove.textContent = "Tap again to remove it";
   }, "quiet");
   show(item.name, stage,
