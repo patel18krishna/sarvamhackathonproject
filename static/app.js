@@ -211,7 +211,8 @@ function playButton(name, text) {
   const hint = h("span", { className: "small", role: "status" });
   let url = null; // kept, so playing again costs nothing
   let playing = false;
-  const idle = () => { playing = false; label.textContent = name; player.disabled = false; player.classList.remove("on"); };
+  const face = (name) => player.firstChild.replaceWith(art.icon(name));
+  const idle = () => { playing = false; face("play"); label.textContent = name; player.disabled = false; player.classList.remove("on"); };
 
   async function play() {
     quiet();
@@ -236,6 +237,7 @@ function playButton(name, text) {
       playing = true;
       player.disabled = false;
       player.classList.add("on");
+      face("stop");
       label.textContent = "Stop";
     } catch {
       if (mine !== audioTurn) return;
