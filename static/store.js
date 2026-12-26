@@ -41,10 +41,13 @@ function markDay(state, now) {
 }
 
 const history = (state, name) => state.items.filter((i) => sameName(i.name) === sameName(name));
+/** The name the user gave an ad before, if they corrected what was read from it. */
+export const knownName = (state, adName) =>
+  state.items.findLast((i) => i.adName && sameName(i.adName) === sameName(adName))?.name || adName;
 export const timesSeen = (state, name) => Math.max(0, ...history(state, name).map((i) => i.seen));
 
 /** Freeze an item. The same item again adds a frost layer; its clock keeps running. */
-export function freeze(state, { name, price, urgency, thumb }, now = Date.now()) {
+export function freeze(state, { name, adName, price, urgency, thumb }, now = Date.now()) {
   const seen = timesSeen(state, name) + 1;
   let item = history(state, name).find((i) => i.status === "frozen");
   if (item) {
@@ -52,10 +55,11 @@ export function freeze(state, { name, price, urgency, thumb }, now = Date.now())
     item.price = price;
     item.urgency = urgency || item.urgency;
     item.thumb = thumb || item.thumb;
+    item.adName = adName || item.adName;
   } else {
     item = {
       id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
-      name, price, urgency: urgency || null, thumb: thumb || null,
+      name, adName: adName || null, price, urgency: urgency || null, thumb: thumb || null,
       status: "frozen", frozenAt: now, layers: 1, meetings: [],
     };
     state.items.push(item);

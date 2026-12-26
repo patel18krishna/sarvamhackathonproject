@@ -188,14 +188,14 @@ async function readAd(file) {
   const thumb = await thumbnail(file);
   try {
     const ad = await api("api/read-ad", form);
-    if (mine === flow) editItem({ name: ad.item_name, price: ad.price_inr, mrp: ad.original_price_inr, urgency: ad.urgency_text, thumb, read: true });
+    if (mine === flow) editItem({ name: ad.item_name && store.knownName(state, ad.item_name), adName: ad.item_name, price: ad.price_inr, mrp: ad.original_price_inr, urgency: ad.urgency_text, thumb, read: true });
   } catch (error) {
     if (mine === flow) editItem({ thumb, problem: error.message });
   }
   return undefined;
 }
 
-function editItem({ name, price, mrp, urgency, thumb, read, problem }) {
+function editItem({ name, adName, price, mrp, urgency, thumb, read, problem }) {
   const nameInput = h("input", { id: "item-name", type: "text", required: true, maxLength: 120, value: name || "", autocomplete: "off" });
   const priceInput = h("input", { id: "item-price", type: "number", required: true, min: "1", max: "99999999", step: "any", inputMode: "decimal", value: price ?? "" });
   const again = h("p", { className: "small", role: "status" });
@@ -210,7 +210,7 @@ function editItem({ name, price, mrp, urgency, thumb, read, problem }) {
       event.preventDefault();
       const cleaned = nameInput.value.trim();
       if (!store.sameName(cleaned)) { nameInput.setCustomValidity("Please type the item's name."); nameInput.reportValidity(); nameInput.setCustomValidity(""); return; }
-      const item = store.freeze(state, { name: cleaned, price: Number(priceInput.value), urgency, thumb });
+      const item = store.freeze(state, { name: cleaned, adName, price: Number(priceInput.value), urgency, thumb });
       commit();
       frost(item);
     },
