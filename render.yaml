@@ -16,6 +16,6 @@ services:
       - key: DAILY_VOICE_CALLS
         value: "100"
       - key: VOICE_INPUT
-        value: "off"
+        value: "on"
       - key: VOICE_OUTPUT
-        value: "off"
+        value: "on"

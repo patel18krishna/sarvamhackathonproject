@@ -58,7 +58,7 @@ Read one ad from the command line (results are saved in `outputs/` and reused):
 
 ## Voice (optional, English)
 
-Both parts are off until you switch them on in `.env` or in Render:
+Both parts are off until you switch them on in `.env`. On Render, `render.yaml` switches them on:
 
     VOICE_INPUT=on      # a mic button beside each answer
     VOICE_OUTPUT=on     # play buttons
