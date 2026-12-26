@@ -1,5 +1,6 @@
 """API tests with a fake Sarvam client: no network, no credits."""
 import base64
+import re
 from types import SimpleNamespace as NS
 
 import pytest
@@ -312,3 +313,22 @@ def test_a_token_is_checked_with_supabase_and_a_bad_one_counts_as_a_guest(api, m
     monkeypatch.setattr(accounts.httpx, "get", get)
     assert [accounts.user_id(h) for h in ("Bearer good", "Bearer good", "Bearer bad", "Bearer broken", "")] == ["u1", "u1", None, None, None]
     assert asked == ["https://abc.supabase.co/auth/v1/user"] * 3  # a good answer is remembered
+
+
+def test_unknown_pages_get_our_404(api):
+    page = api.get("/no-such-page")
+    assert page.status_code == 404 and "This page does not exist" in page.text
+    for path in ("/privacy.html", "/terms.html", "/help.html", "/manifest.webmanifest", "/sw.js"):
+        assert api.get(path).status_code == 200
+
+
+def test_the_offline_copy_lists_every_script_and_nothing_private():
+    worker = (main.ROOT / "static" / "sw.js").read_text(encoding="utf-8")
+    listed = set(re.findall(r'"(/[^"]*)"', worker.split("SHELL = [")[1].split("]")[0]))
+    scripts = {"/" + f.name for f in (main.ROOT / "static").glob("*.js")} - {"/sw.js"}
+    assert scripts <= listed
+    assert not any(path.startswith("/api") for path in listed)
+
+
+def test_api_answers_are_never_stored(api):
+    assert api.get("/api/features").headers["cache-control"] == "no-store"

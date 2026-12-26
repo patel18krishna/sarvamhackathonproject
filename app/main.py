@@ -79,7 +79,8 @@ async def guard(request: Request, call_next):
         if int(length) > MAX_BODY_BYTES:
             return problem_response(413, "too_big", "That picture is over 5 MB. Try a smaller one.")
     response = await call_next(request)
-    response.headers["Cache-Control"] = "no-cache"
+    response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
+    response.headers["X-App"] = "frost-jar"  # sw.js keeps only files that carry this
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     supabase = accounts.settings()

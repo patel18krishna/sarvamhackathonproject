@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -511,10 +512,12 @@ async def test_export(world):
 @run
 async def test_sarvam_down_is_honest_and_can_be_retried(world):
     async with Page() as p:
+        new_ad = Path(p.profile.name) / "ad.png"  # not one the server has read before
+        new_ad.write_bytes(AD.read_bytes() + b"new")
         await guest(p, world)
         world.sarvam(down=True)
         await p.click("Freeze a want")
-        await p.upload(AD)
+        await p.upload(new_ad)
         await p.sees("Sarvam could not read this ad", "dialog")
         world.sarvam(down=False)
         await p.click("Try reading it again")
@@ -552,3 +555,100 @@ async def test_supabase_down(world):
         await p.click("Try again")
         await synced(p)
         assert await cards(p) == ["Saved here first"]
+
+
+@run
+async def test_opens_offline_after_one_visit(world):
+    port = free_port()
+    server = subprocess.Popen([sys.executable, "-m", "tests.run_app", str(port)], cwd=ROOT, env=dict(os.environ))
+    try:
+        async with Page() as p:
+            for _ in range(100):
+                try:
+                    get(f"http://localhost:{port}/api/features")
+                    break
+                except OSError:
+                    await asyncio.sleep(0.2)
+            await guest(p, World(f"http://localhost:{port}", None))
+            await freeze(p, "Lamp", 900)
+            await p.until("return (await navigator.serviceWorker.ready).active.state === 'activated'")
+            kept = await p.js("const c = await caches.open('frostjar-1'); return (await c.keys()).map(r => new URL(r.url).pathname)")
+            assert len(kept) == 15 and not any("api" in path for path in kept)
+            assert "id" in await p.js("return await (await fetch('/manifest.webmanifest')).json()")
+            stop(server)
+            await p.reload()
+            await p.sees("Lamp")
+            await freeze(p, "Typed offline", 50)  # our own questions step in
+            assert "Typed offline" in await cards(p)
+    finally:
+        if server.poll() is None:
+            stop(server)
+
+
+@run
+async def test_keyboard_only(world):
+    async with Page() as p:
+        await p.open(world.app)
+        async def press_on(words):
+            for _ in range(40):
+                if words in (await p.js("const e = document.activeElement; return e?.matches('button, a') ? e.innerText : ''")):
+                    await asyncio.sleep(0.42)
+                    await p.key("Enter", 13, text="\r")
+                    return
+                await p.key("Tab", 9)
+            raise AssertionError(f"could not reach “{words}” with Tab")
+        await press_on("Try without an account")
+        await press_on("Skip")
+        await press_on("Freeze a want")
+        await press_on("Type it instead")
+        await p.until("return !!document.querySelector('#item-name')")
+        for text in ("Lamp", "900"):
+            for _ in range(10):
+                await p.key("Tab", 9)
+                if await p.js("return document.activeElement.tagName") == "INPUT":
+                    break
+            await p.call("Input.insertText", text=text)
+        await p.key("Enter", 13, text="\r")
+        await p.title("Two quick questions")
+        await p.key("Escape", 27)
+        assert await cards(p) == ["Lamp"]
+
+
+@run
+async def test_every_control_has_a_name_and_fits_360_pixels(world):
+    unnamed = """return [...document.querySelectorAll('button, a, input, textarea')].filter(e => e.offsetParent && !(e.labels?.length || e.ariaLabel || e.innerText?.trim())).map(e => e.outerHTML)"""
+    low = """const lum = c => { const [r,g,b] = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126*r + .7152*g + .0722*b; };
+      const rgb = s => s.match(/[\\d.]+/g).map(Number); const bad = [];
+      for (const e of document.querySelectorAll('main *, nav *, dialog *')) {
+        if (!e.offsetParent || e.closest('svg, .visually-hidden') || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
+        let b = e, back; while (b && !(back = rgb(getComputedStyle(b).backgroundColor), (back[3] ?? 1) > .8)) b = b.parentElement;
+        const [x, y] = [lum(rgb(getComputedStyle(e).color).slice(0,3)), lum(b ? back.slice(0,3) : [27, 55, 112])].sort((m, n) => n - m);
+        if ((x + .05) / (y + .05) < 4.5) bad.push(e.innerText + ' ' + ((x + .05) / (y + .05)).toFixed(1));
+      } return bad;"""
+    async with Page(360, 740) as p:
+        async def check(where):
+            assert await p.js(unnamed) == [], where
+            assert await p.js(low) == [], where
+            assert await p.js("return document.documentElement.scrollWidth") == 360, where
+        await p.open(world.app)
+        await check("welcome")
+        await p.click("Sign up")
+        await check("sign up")
+        await p.click("[aria-label=Close]")
+        await p.click("Try without an account")
+        await check("introduction")
+        await p.click("Skip")
+        await freeze(p, "A very long product name that somebody typed without any thought for small screens at all", 99999999)
+        await freeze(p, "Lamp", 900)
+        await p.click("Lamp")
+        await check("item")
+        await p.click("[aria-label=Close]")
+        await skip_time(p)
+        await decide(p, "very long", "Let it go")
+        for tab in ("freezer", "jar", "triggers", "you"):
+            await p.click(f"[data-tab={tab}]")
+            await check(tab)
+        for name in ("help", "privacy", "terms", "nothing-here"):
+            await p.call("Page.navigate", url=f"{world.app}/{name}.html")
+            await p.until("return document.readyState === 'complete' && !!document.querySelector('.page h1')")
+            await check(name)

@@ -804,3 +804,5 @@ async function begin() {
   if (known) { if (!sheet.open) render(); data.sync(); } else account.start();
 }
 begin();
+navigator.serviceWorker?.register("/sw.js").catch(() => { /* works without it, only not offline */ });
+["online", "offline"].forEach((name) => addEventListener(name, () => { if (!sheet.open) render(); }));
