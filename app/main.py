@@ -1,0 +1,182 @@
+"""Frost Jar: serves the page and makes three Sarvam calls. Stores no user data."""
+import hashlib
+import logging
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import List, Optional
+
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, File, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from app import sarvam
+from app.limits import Cache, DailyCap, RateLimit
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+log = logging.getLogger("frostjar")
+
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_BODY_BYTES = MAX_IMAGE_BYTES + 64 * 1024  # room for the multipart wrapper
+
+app = FastAPI(title="Frost Jar", docs_url=None, redoc_url=None, openapi_url=None)
+app.state.rate = RateLimit(int(os.environ.get("RATE_LIMIT_PER_MINUTE", "20")))
+app.state.cap = DailyCap(int(os.environ.get("DAILY_SARVAM_CALLS", "300")))
+app.state.cache = Cache()
+
+
+class Problem(Exception):
+    """An error with a message that is safe and useful to show the user."""
+
+    def __init__(self, status: int, code: str, message: str):
+        self.status, self.code, self.message = status, code, message
+
+
+def problem_response(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+
+
+@app.exception_handler(Problem)
+def on_problem(_: Request, error: Problem):
+    return problem_response(error.status, error.code, error.message)
+
+
+@app.exception_handler(RequestValidationError)
+def on_invalid(_: Request, __: RequestValidationError):
+    return problem_response(422, "invalid", "Something in that request was missing or too long.")
+
+
+def client_ip(request: Request) -> str:
+    # Render sits behind Cloudflare, so the socket address there is a proxy.
+    # Elsewhere these headers are ignored, because a visitor could fake them.
+    if os.environ.get("RENDER"):
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        ip = request.headers.get("cf-connecting-ip") or forwarded
+        if ip:
+            return ip
+    return request.client.host if request.client else "unknown"
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    if request.method == "POST" and request.url.path.startswith("/api/"):
+        if not app.state.rate.allow(client_ip(request)):
+            return problem_response(429, "slow_down", "That was a lot of requests. Wait a minute, then try again.")
+        length = request.headers.get("content-length", "")
+        if not length.isdigit():
+            return problem_response(411, "invalid", "That upload has no size.")
+        if int(length) > MAX_BODY_BYTES:
+            return problem_response(413, "too_big", "That picture is over 5 MB. Try a smaller one.")
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    )
+    return response
+
+
+@lru_cache(maxsize=1)
+def make_client(key: str):
+    from sarvamai import SarvamAI
+
+    return SarvamAI(api_subscription_key=key)
+
+
+def get_client():
+    key = os.environ.get("SARVAM_API_KEY")
+    if not key:
+        raise Problem(503, "no_key", "Sarvam is not set up on this server, so please fill this in yourself.")
+    return make_client(key)
+
+
+def call_sarvam(work, fallback: str):
+    """Count the call, run it, and turn any failure into an honest message."""
+    if not app.state.cap.take():
+        raise Problem(503, "daily_cap", f"Today's shared Sarvam limit is used up. {fallback}")
+    try:
+        return work()
+    except Exception as error:  # SDK, network or unusable answer: the user carries on by hand
+        # Type and status only: SDK errors can carry request details.
+        log.warning("Sarvam call failed: %s %s", type(error).__name__, getattr(error, "status_code", None) or "")
+        raise Problem(502, "sarvam_failed", fallback) from None
+
+
+class Ad(BaseModel):
+    item: str = Field(min_length=1, max_length=120)
+    price: float = Field(gt=0, lt=1e9)
+    urgency_text: Optional[str] = Field(default=None, max_length=200)
+    seen_count: int = Field(default=1, ge=1, le=9999)
+
+    def facts(self) -> dict:
+        return {
+            "item": self.item,
+            "price_in_rupees": self.price,
+            "urgency_words_in_ad": self.urgency_text or "none",
+            "times_seen": self.seen_count,
+        }
+
+
+class Answer(BaseModel):
+    question: str = Field(min_length=1, max_length=200)
+    answer: str = Field(max_length=500)
+
+
+class Reasons(Ad):
+    answers: List[Answer] = Field(min_length=1, max_length=2)
+
+
+@app.post("/api/read-ad")
+def read_ad(file: UploadFile = File(...), client=Depends(get_client)):
+    data = file.file.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise Problem(413, "too_big", "That picture is over 5 MB. Try a smaller one.")
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    elif data.startswith(b"\xff\xd8\xff"):
+        mime = "image/jpeg"
+    else:
+        raise Problem(415, "not_image", "Please use a PNG or JPG picture.")
+
+    key = hashlib.sha256(data).hexdigest()
+    ad = app.state.cache.get(key)
+    if ad is None:
+        ad = call_sarvam(
+            lambda: sarvam.read_ad(client, data, mime),
+            "Sarvam could not read this ad. Please type the item and price.",
+        )
+        app.state.cache.put(key, ad)
+    return ad
+
+
+@app.post("/api/questions")
+def questions(ad: Ad, client=Depends(get_client)):
+    result = call_sarvam(
+        lambda: sarvam.ask_questions(client, ad.facts()),
+        "Sarvam could not write questions just now. Here are two of our own.",
+    )
+    return {"questions": result}
+
+
+@app.post("/api/trigger")
+def trigger(reasons: Reasons, client=Depends(get_client)):
+    state = reasons.facts()
+    state["their_answers"] = [a.model_dump() for a in reasons.answers]
+    return call_sarvam(
+        lambda: sarvam.find_trigger(client, state),
+        "Sarvam could not name the trigger just now. Which one feels closest?",
+    )
+
+
+@app.get("/sample-ad.png")
+def sample_ad():
+    return FileResponse(ROOT / "samples" / "sample_ad.png")
+
+
+app.mount("/",StaticFiles(directory=ROOT / "static", html=True), name="static")

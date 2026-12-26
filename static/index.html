@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a1330">
+  <meta name="description" content="Freeze the want. Save the money. Put a tempting ad on ice and decide in 48 hours, with a cooler head.">
+  <title>Frost Jar: Freeze the want. Save the money.</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div id="sky" aria-hidden="true"></div>
+
+  <header>
+    <div class="brand"><h1>Frost Jar</h1><p>Freeze the want. Save the money.</p></div>
+    <p id="streak"></p>
+    <button id="help" class="round" aria-label="How it works">?</button>
+  </header>
+
+  <main id="view" tabindex="-1"><noscript>This app needs JavaScript.</noscript></main>
+
+  <nav aria-label="Main">
+    <button data-tab="freezer">Freezer</button>
+    <button data-tab="jar">Jar</button>
+    <button data-tab="triggers">Triggers</button>
+  </nav>
+
+  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  <p id="toast" role="status"></p>
+</body>
+</html>

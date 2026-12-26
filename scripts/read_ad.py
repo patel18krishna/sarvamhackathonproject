@@ -25,8 +25,10 @@ DONE = {"completed", "partially_completed", "failed", "rejected"}
 
 
 def extract(path: Path) -> dict:
+    from dotenv import load_dotenv
     from sarvamai import SarvamAI
 
+    load_dotenv(ROOT / ".env")
     key = os.environ.get("SARVAM_API_KEY")
     if not key:
         sys.exit("Set SARVAM_API_KEY first (see README).")
