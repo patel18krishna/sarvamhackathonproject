@@ -9,7 +9,7 @@ from typing import List, Optional
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -28,6 +28,7 @@ app = FastAPI(title="Frost Jar", docs_url=None, redoc_url=None, openapi_url=None
 app.state.rate = RateLimit(int(os.environ.get("RATE_LIMIT_PER_MINUTE", "20")))
 app.state.cap = DailyCap(int(os.environ.get("DAILY_SARVAM_CALLS", "300")))
 app.state.cache = Cache()
+app.state.spoken = Cache(50)
 # Voice has its own daily limit, so it cannot use up the calls the main flow needs.
 app.state.voice_cap = DailyCap(int(os.environ.get("DAILY_VOICE_CALLS", "100")))
 
@@ -79,7 +80,7 @@ async def guard(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+        "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
         "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     )
     return response
@@ -213,6 +214,24 @@ def transcribe(file: UploadFile = File(...), client=Depends(get_client)):
         app.state.voice_cap,
     )
     return {"transcript": words}
+
+
+class Speech(BaseModel):
+    text: str = Field(min_length=1, max_length=450)  # two questions; too short to be a free voice service
+
+
+@app.post("/api/speak", dependencies=[needs("VOICE_OUTPUT")])
+def speak(speech: Speech, client=Depends(get_client)):
+    audio = app.state.spoken.get(speech.text)
+    if audio is None:
+        speaker = os.environ.get("VOICE_SPEAKER") or "aparna_en_companion"
+        audio = call_sarvam(
+            lambda: sarvam.speak(client, speech.text, speaker),
+            "Sarvam could not read this aloud just now.",
+            app.state.voice_cap,
+        )
+        app.state.spoken.put(speech.text, audio)
+    return Response(audio, media_type="audio/mpeg")
 
 
 @app.get("/sample-ad.png")

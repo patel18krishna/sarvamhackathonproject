@@ -85,7 +85,7 @@ function commit() {
   if (!store.save(state)) toast("Your browser would not save this. Private mode or full storage can cause that.");
 }
 
-async function api(path, body) {
+async function api(path, body, type = "json") {
   const isForm = body instanceof FormData;
   let response;
   try {
@@ -98,6 +98,7 @@ async function api(path, body) {
   } catch {
     throw new Error("We could not reach the server. You can carry on by hand.");
   }
+  if (response.ok && type === "blob") return response.blob();
   const data = await response.json().catch(() => null);
   if (!response.ok || !data) throw new Error(data?.error?.message || "Something went wrong on our side. You can carry on by hand.");
   return data;
@@ -201,6 +202,50 @@ function micButton(field, question) {
     },
   }, art.icon("mic"), label);
   return h("div", { className: "voice" }, mic, hint);
+}
+
+/** A button that reads text aloud. A second tap stops it. */
+function playButton(name, text) {
+  if (!features.speak) return null;
+  const label = h("span", {}, name);
+  const hint = h("span", { className: "small", role: "status" });
+  let url = null; // kept, so playing again costs nothing
+  let playing = false;
+  const idle = () => { playing = false; label.textContent = name; player.disabled = false; player.classList.remove("on"); };
+
+  async function play() {
+    quiet();
+    const mine = audioTurn;
+    stopAudio = idle;
+    hint.textContent = "";
+    player.disabled = true;
+    label.textContent = "Loading…";
+    try {
+      url = url || URL.createObjectURL(await api("api/speak", { text }, "blob"));
+    } catch (error) {
+      if (mine === audioTurn) { idle(); hint.textContent = error.message; }
+      return;
+    }
+    if (mine !== audioTurn) return;
+    const audio = new Audio(url);
+    audio.onended = idle;
+    stopAudio = () => { audio.pause(); idle(); };
+    try {
+      await audio.play();
+      if (mine !== audioTurn) return;
+      playing = true;
+      player.disabled = false;
+      player.classList.add("on");
+      label.textContent = "Stop";
+    } catch {
+      if (mine !== audioTurn) return;
+      idle();
+      hint.textContent = "Your browser held the sound back. Tap once more to play it.";
+    }
+  }
+
+  const player = h("button", { type: "button", onclick: () => { if (playing) quiet(); else play(); } }, art.icon("play"), label);
+  return h("div", { className: "voice" }, player, hint);
 }
 
 /* ---------- sheet ---------- */
@@ -388,7 +433,8 @@ function ask(item, { list, problem }) {
   h("button", { type: "submit", className: "primary" }, "Meet the trigger"),
   button("Skip and pick the trigger myself", () => pick(item), "quiet"));
   show("Two quick questions", problem && notice(problem),
-    h("p", { className: "small" }, problem ? "No right answers. These are our own questions, not from Sarvam." : "No right answers. Questions written by Sarvam for this item."), form);
+    h("p", { className: "small" }, problem ? "No right answers. These are our own questions, not from Sarvam." : "No right answers. Questions written by Sarvam for this item."),
+    playButton("Hear the questions", list.join(" ")), form);
 }
 
 /* ---------- 3. meet the trigger ---------- */

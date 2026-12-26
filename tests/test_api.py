@@ -1,4 +1,5 @@
 """API tests with a fake Sarvam client: no network, no credits."""
+import base64
 from types import SimpleNamespace as NS
 
 import pytest
@@ -25,6 +26,8 @@ class FakeSarvam:
         self.chat = NS(completions=self._chat)
         self.decisions = NS(create=self._decide)
         self.transcript = " My old pair broke "
+        self.audios = [base64.b64encode(b"mp3 bytes").decode()]
+        self.text_to_speech = NS(convert=self._speak)
         self.speech_to_text = NS(transcribe=self._hear)
 
     def _log(self, name, kwargs):
@@ -50,6 +53,10 @@ class FakeSarvam:
         self._log("hear", kwargs)
         return NS(transcript=self.transcript)
 
+    def _speak(self, **kwargs):
+        self._log("speak", kwargs)
+        return NS(audios=self.audios)
+
     def _decide(self, **kwargs):
         self._log("decide", kwargs)
         return NS(answers={"trigger": NS(choice=self.choice, probabilities={"siren": 0.8, "echo": 0.2})})
@@ -69,6 +76,7 @@ def api(fake, monkeypatch):
     monkeypatch.delenv("VOICE_INPUT", raising=False)
     monkeypatch.delenv("VOICE_OUTPUT", raising=False)
     main.app.state.cache = Cache()
+    main.app.state.spoken = Cache()
     main.app.dependency_overrides[main.get_client] = lambda: fake
     yield TestClient(main.app)
     main.app.dependency_overrides.clear()
@@ -233,6 +241,20 @@ def test_voice_limit_leaves_the_main_flow_alone(api, monkeypatch):
     assert say(api).status_code == 200
     assert code(say(api)) == "daily_cap"
     assert api.post("/api/questions", json=AD).status_code == 200
+
+
+def test_speak(api, fake, monkeypatch):
+    ask = lambda text="How does it feel?": api.post("/api/speak", json={"text": text})
+    assert code(ask()) == "off"
+    monkeypatch.setenv("VOICE_OUTPUT", "on")
+    response = ask()
+    assert response.content == b"mp3 bytes" and response.headers["content-type"] == "audio/mpeg"
+    ask()
+    assert len(fake.calls) == 1  # the same text is only made once
+    assert fake.calls[0][1]["model"] == "bulbul:v4-flash"
+    assert code(ask("x" * 451)) == "invalid"
+    fake.audios = []
+    assert code(ask("Something new")) == "sarvam_failed"
 
 
 def test_page_is_served_without_the_key(api, monkeypatch):

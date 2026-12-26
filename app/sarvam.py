@@ -1,4 +1,5 @@
 """The three Sarvam calls. Everything else in the app is plain code."""
+import base64
 import json
 import math
 import time
@@ -103,6 +104,22 @@ def hear(client, audio: bytes, mime: str) -> str:
     if not words:
         raise SarvamFailed("no speech heard")
     return words
+
+
+def speak(client, text: str, speaker: str) -> bytes:
+    """Bulbul: English text in, MP3 out."""
+    response = client.text_to_speech.convert(
+        text=text,
+        language_code="en-IN",
+        model="bulbul:v4-flash",
+        speaker=speaker,
+        output_audio_codec="mp3",
+        request_options={"timeout_in_seconds": 30, "max_retries": 1},
+    )
+    audio = b"".join(base64.b64decode(part) for part in response.audios)
+    if not audio:
+        raise SarvamFailed("no audio")
+    return audio
 
 
 def find_trigger(client, state: dict) -> dict:
