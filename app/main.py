@@ -21,6 +21,7 @@ load_dotenv(ROOT / ".env")
 log = logging.getLogger("frostjar")
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_AUDIO_BYTES = 1024 * 1024  # the page stops recording at 25 seconds, far below this
 MAX_BODY_BYTES = MAX_IMAGE_BYTES + 64 * 1024  # room for the multipart wrapper
 
 app = FastAPI(title="Frost Jar", docs_url=None, redoc_url=None, openapi_url=None)
@@ -193,6 +194,25 @@ def trigger(reasons: Reasons, client=Depends(get_client)):
         lambda: sarvam.find_trigger(client, state),
         "Sarvam could not name the trigger just now. Which one feels closest?",
     )
+
+
+@app.post("/api/transcribe", dependencies=[needs("VOICE_INPUT")])
+def transcribe(file: UploadFile = File(...), client=Depends(get_client)):
+    audio = file.file.read(MAX_AUDIO_BYTES + 1)
+    if len(audio) > MAX_AUDIO_BYTES:
+        raise Problem(413, "too_big", "That recording is too long. Try a shorter one, or type.")
+    if audio.startswith(b"\x1a\x45\xdf\xa3"):
+        mime = "audio/webm"
+    elif audio[4:8] == b"ftyp":
+        mime = "audio/mp4"
+    else:
+        raise Problem(415, "not_audio", "We could not use that recording. Please type your answer.")
+    words = call_sarvam(
+        lambda: sarvam.hear(client, audio, mime),
+        "Sarvam could not hear that just now. Please type your answer.",
+        app.state.voice_cap,
+    )
+    return {"transcript": words}
 
 
 @app.get("/sample-ad.png")

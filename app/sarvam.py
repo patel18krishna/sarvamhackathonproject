@@ -90,6 +90,21 @@ def ask_questions(client, ad: dict) -> list:
     return questions
 
 
+def hear(client, audio: bytes, mime: str) -> str:
+    """Saaras: a short English recording in, its words out."""
+    response = client.speech_to_text.transcribe(
+        file=("answer.webm" if mime == "audio/webm" else "answer.mp4", audio, mime),
+        model="saaras:v4",
+        mode="transcribe",
+        language_code="en-IN",
+        request_options={"timeout_in_seconds": 30, "max_retries": 1},
+    )
+    words = _text(response.transcript, 500)
+    if not words:
+        raise SarvamFailed("no speech heard")
+    return words
+
+
 def find_trigger(client, state: dict) -> dict:
     response = client.decisions.create(
         model="sarvam-prism",

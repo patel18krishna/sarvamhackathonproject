@@ -24,6 +24,8 @@ class FakeSarvam:
         self.doc_ai = NS(extract=self._extract, get_status=self._status, get_results=self._results)
         self.chat = NS(completions=self._chat)
         self.decisions = NS(create=self._decide)
+        self.transcript = " My old pair broke "
+        self.speech_to_text = NS(transcribe=self._hear)
 
     def _log(self, name, kwargs):
         self.calls.append((name, kwargs))
@@ -43,6 +45,10 @@ class FakeSarvam:
     def _chat(self, **kwargs):
         self._log("chat", kwargs)
         return NS(choices=[NS(message=NS(content=self.content))])
+
+    def _hear(self, **kwargs):
+        self._log("hear", kwargs)
+        return NS(transcript=self.transcript)
 
     def _decide(self, **kwargs):
         self._log("decide", kwargs)
@@ -191,6 +197,42 @@ def test_voice_is_off_unless_switched_on(api, monkeypatch):
     assert api.get("/api/features").json() == {"listen": False, "speak": False}
     monkeypatch.setenv("VOICE_INPUT", "on")
     assert api.get("/api/features").json() == {"listen": True, "speak": False}
+
+
+WEBM = b"\x1a\x45\xdf\xa3" + b"0" * 50
+MP4 = b"\0\0\0\x18ftypmp42" + b"0" * 50
+
+
+def say(api, data=WEBM):
+    return api.post("/api/transcribe", files={"file": ("answer", data)})
+
+
+def test_transcribe(api, fake, monkeypatch):
+    assert code(say(api)) == "off"
+    monkeypatch.setenv("VOICE_INPUT", "on")
+    assert say(api).json() == {"transcript": "My old pair broke"}
+    say(api, MP4)
+    assert [c[1]["file"][2] for c in fake.calls] == ["audio/webm", "audio/mp4"]
+    assert fake.calls[0][1]["model"] == "saaras:v4"
+
+
+def test_transcribe_problems(api, fake, monkeypatch):
+    monkeypatch.setenv("VOICE_INPUT", "on")
+    assert code(say(api, b"hello")) == "not_audio"
+    assert code(say(api, WEBM + b"0" * main.MAX_AUDIO_BYTES)) == "too_big"
+    assert fake.calls == []
+    fake.transcript = " "
+    assert code(say(api)) == "sarvam_failed"
+    fake.error = RuntimeError("down")
+    assert code(say(api)) == "sarvam_failed"
+
+
+def test_voice_limit_leaves_the_main_flow_alone(api, monkeypatch):
+    monkeypatch.setenv("VOICE_INPUT", "on")
+    main.app.state.voice_cap = DailyCap(1)
+    assert say(api).status_code == 200
+    assert code(say(api)) == "daily_cap"
+    assert api.post("/api/questions", json=AD).status_code == 200
 
 
 def test_page_is_served_without_the_key(api, monkeypatch):

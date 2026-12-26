@@ -99,6 +99,11 @@ dialog > * + * { margin-top: .8rem; }
 .drop { display: grid; justify-items: center; gap: .2rem; margin: 0; padding: 1.75rem 1rem; border: 2px dashed var(--ice); border-radius: 1.2rem; background: #0b1739; cursor: pointer; font-weight: 400; }
 .drop .icon { width: 2.500rem; height: 2.500rem; color: var(--ice); }
 .drop span { font-size: .875rem; color: var(--muted); }
+.voice { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .7rem; margin-top: .4rem; }
+.voice button { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.75rem; padding: .3rem .9rem; border: 1px solid #6d8bc6; border-radius: 99px; background: #0b1739; color: var(--ice); }
+.voice button.on { border-color: #ff9db0; color: #ffd9de; }
+.voice button:disabled { opacity: .7; cursor: default; }
+.voice .small { flex: 1 1 10rem; }
 .notice { padding: .7rem .9rem; border-left: 4px solid #ff9db0; border-radius: .5rem; background: #2b2450; }
 .busy { display: grid; justify-items: center; gap: .8rem; padding: 2rem 0; text-align: center; }
 .busy .icon { width: 3.500rem; height: 3.500rem; color: var(--ice); animation: turn 4s linear infinite; }

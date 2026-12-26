@@ -110,9 +110,103 @@ function timeLeft(item) {
 }
 const seenText = (n) => `Seen ${n} ${n === 1 ? "time" : "times"}`;
 
+/* ---------- voice: only ever after a tap ---------- */
+
+const MAX_SPEAK_SECONDS = 25; // Sarvam allows 30
+let stopAudio = null; // stops whatever is recording or playing
+let audioTurn = 0; // changes on every stop, so late work is dropped
+function quiet() {
+  audioTurn += 1;
+  const stop = stopAudio;
+  stopAudio = null;
+  if (stop) stop();
+}
+
+const recordingType = () => (window.MediaRecorder && navigator.mediaDevices?.getUserMedia
+  ? ["audio/webm;codecs=opus", "audio/mp4"].find((type) => MediaRecorder.isTypeSupported(type)) : null);
+
+const MIC_PROBLEMS = {
+  NotAllowedError: "The microphone is blocked. You can type instead, or allow it in your browser settings.",
+  NotFoundError: "We could not find a microphone. Please type your answer.",
+};
+
+/** A button that records one spoken answer and adds the words to a text box. */
+function micButton(field, question) {
+  const label = h("span", {}, "Speak");
+  const hint = h("span", { className: "small", role: "status" });
+  let recorder = null;
+  let startedAt = 0;
+  const idle = () => { label.textContent = "Speak"; mic.disabled = false; mic.classList.remove("on"); delete mic.dataset.busy; };
+
+  async function record() {
+    quiet();
+    const mine = audioTurn;
+    hint.textContent = "";
+    mic.disabled = true;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+    } catch (error) {
+      idle();
+      hint.textContent = MIC_PROBLEMS[error.name] || "The microphone did not start. Please type your answer.";
+      return;
+    }
+    const free = () => stream.getTracks().forEach((track) => track.stop());
+    if (mine !== audioTurn) { free(); idle(); return; } // closed while the browser was asking
+    const chunks = [];
+    recorder = new MediaRecorder(stream, { mimeType: recordingType(), audioBitsPerSecond: 32000 });
+    recorder.ondataavailable = (event) => chunks.push(event.data);
+    startedAt = Date.now();
+    const tick = () => {
+      const left = MAX_SPEAK_SECONDS - Math.floor((Date.now() - startedAt) / 1000);
+      if (left <= 0) recorder.stop(); else label.textContent = `Stop (${left}s)`;
+    };
+    const timer = setInterval(tick, 250);
+    const stop = () => { if (recorder.state !== "inactive") recorder.stop(); };
+    recorder.onstop = () => {
+      clearInterval(timer);
+      free();
+      if (stopAudio === stop) stopAudio = null;
+      if (mine === audioTurn) send(new Blob(chunks, { type: recorder.mimeType.split(";")[0] })); else idle();
+    };
+    recorder.start();
+    stopAudio = stop;
+    mic.dataset.busy = "yes";
+    mic.disabled = false;
+    mic.classList.add("on");
+    tick();
+  }
+
+  async function send(blob) {
+    if (Date.now() - startedAt < 800 || !blob.size) { idle(); hint.textContent = "We did not catch that. Try again or type."; return; }
+    mic.disabled = true;
+    label.textContent = "Listening…";
+    const form = new FormData();
+    form.append("file", blob, "answer");
+    try {
+      const { transcript } = await api("api/transcribe", form);
+      field.value = [field.value.trim(), transcript].filter(Boolean).join(" ").slice(0, field.maxLength);
+      hint.textContent = "Written by Sarvam from your voice. Edit anything that looks off.";
+    } catch (error) {
+      hint.textContent = error.message;
+    }
+    idle();
+  }
+
+  const mic = h("button", {
+    type: "button", ariaLabel: `Speak your answer: ${question}`,
+    onclick: () => {
+      if (recorder?.state !== "recording") record();
+      else if (Date.now() - startedAt > 500) recorder.stop(); // not the second half of a double-click
+    },
+  }, art.icon("mic"), label);
+  return h("div", { className: "voice" }, mic, hint);
+}
+
 /* ---------- sheet ---------- */
 
 function show(title, ...content) {
+  quiet();
   const heading = h("h2", { id: "sheet-title", tabIndex: -1 }, title);
   sheet.replaceChildren(
     h("div", { className: "sheet-top" }, heading,
@@ -128,6 +222,7 @@ function show(title, ...content) {
   heading.focus({ preventScroll: true });
 }
 function closeSheet() {
+  quiet();
   if (sheet.open) sheet.close();
   if (!sheet.firstChild) return; // already tidied: the close event arrives later
   flow += 1;
@@ -265,9 +360,11 @@ async function askAgain(item) {
 function ask(item, { list, problem }) {
   const fields = list.map((question, i) => h("textarea", { id: `answer-${i}`, rows: 2, maxLength: 500 }));
   const hint = h("p", { className: "small", role: "alert" });
+  const canSpeak = features.listen && recordingType();
   const form = h("form", {
     onsubmit: async (event) => {
       event.preventDefault();
+      if (form.querySelector("[data-busy]")) { hint.textContent = "Your spoken answer is not finished. Stop the recording, or give it a moment."; return; }
       const answers = list.map((question, i) => ({ question, answer: fields[i].value.trim() })).filter((a) => a.answer);
       if (!answers.length) { hint.textContent = "A few words for either question is enough."; fields[0].focus(); return; }
       store.setAnswers(item, answers);
@@ -285,7 +382,8 @@ function ask(item, { list, problem }) {
       }
     },
   },
-  list.map((question, i) => [h("label", { htmlFor: `answer-${i}` }, question), fields[i]]),
+  list.map((question, i) => [h("label", { htmlFor: `answer-${i}` }, question), fields[i], canSpeak && micButton(fields[i], question)]),
+  canSpeak && h("p", { className: "small" }, "Recordings are sent to Sarvam to be written down. We do not keep them."),
   hint,
   h("button", { type: "submit", className: "primary" }, "Meet the trigger"),
   button("Skip and pick the trigger myself", () => pick(item), "quiet"));
