@@ -341,11 +341,11 @@ function ask(item, { list, problem }) {
   list.map((question, i) => [h("label", { htmlFor: `answer-${i}` }, question), fields[i], canSpeak && micButton(fields[i], question)]),
   canSpeak && h("p", { className: "small" }, "Recordings are sent to Sarvam Saaras to be written down. We do not keep them."),
   hint,
-  h("button", { type: "submit", className: "primary" }, "Meet the trigger"),
+  h("button", { type: "submit", className: "primary" }, "See what pulled me"),
   button("Skip and pick the trigger myself", () => pick(item), "quiet"));
   show("Two quick questions", problem && notice(problem),
     problem && button("Ask Sarvam again", () => askAgain(item), "quiet"),
-    h("p", { className: "small" }, problem ? "No right answers. These are our own questions, not from Sarvam." : "No right answers. Questions written by Sarvam 105B for this item."),
+    h("p", { className: "small" }, problem ? "No right answers, and one is enough. These are our own questions, not from Sarvam." : "No right answers, and one is enough. Questions written by Sarvam 105B for this item."),
     playButton("Hear the questions", list.join(" ")), form);
 }
 
@@ -420,7 +420,7 @@ function openItem(item) {
     ready && h("div", { className: "choices" },
       button("Let it go", () => letGo(item, stage, ice), "choice"),
       button("Still want it", () => choose(item, stage, ice), "choice")),
-    !ready && store.needsTrigger(item) && button("Meet the trigger", () => askAgain(item), "primary"),
+    !ready && store.needsTrigger(item) && button("See what pulled me", () => askAgain(item), "primary"),
     !ready && calendarButton(item),
     itemButtons(item, () => openItem(item)));
 }
@@ -545,7 +545,8 @@ async function letGo(item, stage, ice) {
     h("p", { className: "win" }, `${rupees.format(item.price)} not spent`),
     h("p", {}, goal
       ? `Your Frost Jar for “${goal.name}” now holds ${rupees.format(store.towardsGoal(state))} of ${rupees.format(goal.amount)}.`
-      : "Name a goal in the Jar tab and these coins will count towards it."));
+      : "What would you rather have? Name it, and these coins count towards it."),
+    ...(goal ? [] : [button("Name my goal", () => { tab = "jar"; closeSheet(); scrollTo(0, 0); $("#goal-name")?.focus(); }, "second")]));
 }
 
 async function choose(item, stage, ice) {
@@ -586,8 +587,10 @@ function freezerView() {
     state.profile.name && h("p", { className: "pull" }, `Hello, ${state.profile.name}`),
     ready > 0 && h("p", { className: "badge-line" }, ready === 1 ? "1 item is ready to decide" : `${ready} items are ready to decide`),
     items.length ? grid : h("div", { className: "empty" }, art.iceBlock({ thumb: null }),
-      h("p", {}, h("strong", {}, "Nice and quiet in here.")), h("p", {}, "When an ad tempts you, freeze it. You can decide in 48 hours.")),
-    thawing && (!cloud.user() || state.profile.demo) && button("Demo: skip 48 hours", skip, "demo"),
+      h("p", {}, h("strong", {}, "Nice and quiet in here.")), h("p", {}, "When an ad tempts you, freeze it. You can decide in 48 hours."),
+      button("No ad handy? Try the sample ad", trySample, "quiet")),
+    thawing && h("p", { className: "center small next" }, "The ice melts over 48 hours. Come back then to decide."),
+    thawing && (!cloud.user() || state.profile.demo) && [h("p", { className: "center small" }, "Just looking around? See what happens next:"), button("Demo: skip 48 hours", skip, "demo")],
     h("div", { className: "cta" }, h("button", { type: "button", id: "freeze", className: "primary big", onclick: () => startFreeze() }, art.icon("flake"), "Freeze a want")),
   ];
 }

@@ -152,7 +152,7 @@ async def test_guest_flow(world):
         await p.title("Two quick questions")
         assert "written by Sarvam" in await p.text("dialog")
         await p.fill("#answer-0", "The sale ends tonight")
-        await p.click("Meet the trigger")
+        await p.click("See what pulled me")
         await p.title("Meet Siren")
         await p.click("Into the freezer")
         await freeze(p, "Desk lamp", 899, "Compass")
@@ -178,6 +178,33 @@ async def test_guest_flow(world):
         await p.reload()
         await p.sees("Seen 2 times")
         assert await p.js("return document.documentElement.scrollWidth") == 390
+        assert p.errors == []
+
+
+@run
+async def test_a_stranger_is_never_stuck(world):
+    """No screenshot at hand, no explanation: every screen offers the next step."""
+    async with Page(360, 740) as p:
+        await guest(p, world)
+        await p.click("No ad handy? Try the sample ad")
+        await p.title("Is this right?")
+        await p.click("Freeze it")
+        await p.sees("one is enough", "dialog")
+        await p.fill("#answer-1", "Nothing yet")
+        await p.click("See what pulled me")
+        await p.title("Meet Siren")
+        await p.click("Into the freezer")
+        await p.sees("Come back then to decide", "main")
+        await skip_time(p)
+        assert "Come back then" not in await p.text("main")
+        await p.click("SoundNest")
+        await p.click("Let it go")
+        await p.click("Name my goal")
+        await p.until("return !document.querySelector('#sheet').open && document.activeElement.id === 'goal-name'")
+        await p.fill("#goal-name", "Trip")
+        await p.fill("#goal-amount", "10000")
+        await p.click("Set my goal")
+        await p.sees("24% of", "main")
         assert p.errors == []
 
 
@@ -530,7 +557,7 @@ async def test_sarvam_down_is_honest_and_can_be_retried(world):
         await p.sees("written by Sarvam", "dialog")
         await p.fill("#answer-0", "Bored")
         world.sarvam(down=True)
-        await p.click("Meet the trigger")
+        await p.click("See what pulled me")
         await p.title("Which one feels closest?")
         world.sarvam(down=False)
         await p.click("Try Sarvam again")

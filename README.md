@@ -58,9 +58,9 @@ Resolution: *I will pause before an ad spends my money.*
 
 ## Try it in one minute
 
-1. Open the [live app](https://frost-jar.onrender.com), tap **Try without an account**, then **Freeze a want**.
-2. Tap **Try the sample ad**, then **Freeze it**.
-3. Answer a question and tap **Meet the trigger**.
+1. Open the [live app](https://frost-jar.onrender.com), tap **Try without an account** and skip or read the short guide.
+2. Tap **No ad handy? Try the sample ad**, then **Freeze it**.
+3. Answer one question and tap **See what pulled me**.
 4. Tap **Into the freezer**, then **Demo: skip 48 hours**.
 5. Open the block and decide.
 
