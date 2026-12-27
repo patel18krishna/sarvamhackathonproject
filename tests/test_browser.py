@@ -600,7 +600,7 @@ async def test_opens_offline_after_one_visit(world):
             await freeze(p, "Lamp", 900)
             await p.until("return (await navigator.serviceWorker.ready).active.state === 'activated'")
             kept = await p.js("const c = await caches.open('frostjar-1'); return (await c.keys()).map(r => new URL(r.url).pathname)")
-            assert len(kept) == 15 and not any("api" in path for path in kept)
+            assert len(kept) == 17 and not any("api" in path for path in kept)
             assert "id" in await p.js("return await (await fetch('/manifest.webmanifest')).json()")
             stop(server)
             await p.reload()

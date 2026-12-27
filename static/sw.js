@@ -2,7 +2,7 @@
 // an /api answer, never anything from the account, never another site.
 const CACHE = "frostjar-1";
 const SHELL = ["/", "/style.css", "/app.js", "/account.js", "/art.js", "/cloud.js", "/data.js", "/store.js", "/ui.js",
-  "/icon.svg", "/icon-192.png", "/manifest.webmanifest", "/help.html", "/privacy.html", "/terms.html"];
+  "/icon.svg", "/icon-192.png", "/manifest.webmanifest", "/help.html", "/privacy.html", "/terms.html", "/why.html", "/why.js"];
 
 // While the free server wakes up, its host answers with a page of its own. Do not keep that one.
 const isOurs = (response) => response.ok && response.headers.get("X-App") === "frost-jar";
