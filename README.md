@@ -4,6 +4,8 @@
 
 ### [Try it live: frost-jar.onrender.com](https://frost-jar.onrender.com)
 
+### [Watch the two-minute demo video](https://youtu.be/dUNPLuws_OE)
+
 New here? [Play the two-minute story](https://frost-jar.onrender.com/why.html) of one late-night ad, and see why a 48-hour freeze helps.
 
 The first visit can take about a minute while the free server wakes up.
