@@ -4,6 +4,8 @@
 
 ### [Try it live: frost-jar.onrender.com](https://frost-jar.onrender.com)
 
+New here? [Play the two-minute story](https://frost-jar.onrender.com/why.html) of one late-night ad, and see why a 48-hour freeze helps.
+
 The first visit can take about a minute while the free server wakes up.
 
 Built for the [Sarvam Year-End Hackathon 2026](https://sarvam.ai/year-end-hackathon), track **Save More Money**.
