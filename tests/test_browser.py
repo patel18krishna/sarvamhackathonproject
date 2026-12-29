@@ -537,6 +537,44 @@ async def test_export(world):
 
 
 @run
+async def test_questions_in_hindi(world):
+    async with Page(360, 740) as p:
+        await guest(p, world)
+        await p.click("Freeze a want")
+        await p.upload(AD)
+        await p.title("Is this right?")
+        await p.click("#language-hi")
+        assert await p.js("return document.querySelector('#language-hi').ariaPressed") == "true"
+        await p.click("Freeze it")
+        await p.title("दो छोटे सवाल")
+        await p.sees("यह देखकर कैसा लगा?", "dialog")
+        assert await p.js("return document.querySelector('#sheet').lang") == "hi"
+        await p.click("Ask me in English")
+        await p.title("Two quick questions")
+        await p.sees("How did you feel?", "dialog")
+        await p.click("हिन्दी में पूछें")
+        await p.title("दो छोटे सवाल")
+        await p.fill("#answer-0", "आज ही छूट ख़त्म हो रही है")
+        await p.click("देखें, किसने खींचा")
+        await p.title("मिलिए Siren से")
+        await p.click("फ़्रीज़र में रखें")
+        await skip_time(p)
+        await p.reload()
+        await p.click("SoundNest")
+        await p.sees("दो दिन हो गए", "dialog")
+        assert await p.js("return document.querySelector('#sheet').lang") == "en"
+        await p.click("[aria-label=Close]")
+        await p.click("Freeze a want")
+        await p.upload(AD)
+        await p.title("Is this right?")
+        assert p.errors == []
+        world.sarvam(down=True)
+        await p.click("Freeze it")
+        await p.sees("ये सवाल हमारे अपने हैं", "dialog")
+        assert await p.js("return document.documentElement.scrollWidth") == 360
+
+
+@run
 async def test_sarvam_down_is_honest_and_can_be_retried(world):
     async with Page() as p:
         new_ad = Path(p.profile.name) / "ad.png"  # not one the server has read before
@@ -600,7 +638,7 @@ async def test_opens_offline_after_one_visit(world):
             await freeze(p, "Lamp", 900)
             await p.until("return (await navigator.serviceWorker.ready).active.state === 'activated'")
             kept = await p.js("const c = await caches.open('frostjar-1'); return (await c.keys()).map(r => new URL(r.url).pathname)")
-            assert len(kept) == 17 and not any("api" in path for path in kept)
+            assert len(kept) == 18 and not any("api" in path for path in kept)
             assert "id" in await p.js("return await (await fetch('/manifest.webmanifest')).json()")
             stop(server)
             await p.reload()

@@ -55,7 +55,7 @@ export function toast(text, undo) {
   toastTimer = setTimeout(clearToast, undo ? 10000 : 5000);
 }
 
-export const notice = (text) => h("p", { className: "notice", role: "alert" }, text);
+export const notice = (text) => h("p", { className: "notice", role: "alert", lang: "en" }, text);
 export const busy = (text) => h("div", { className: "busy", role: "status" }, art.icon("flake"), h("p", {}, text));
 
 /* ---------- sheet ---------- */
@@ -72,6 +72,7 @@ export const justShown = () => { shownAt = performance.now(); };
 
 export function show(title, ...content) {
   hooks.leave();
+  sheet.lang = "en"; // screens in another language say so themselves
   const heading = h("h2", { id: "sheet-title", tabIndex: -1 }, title);
   sheet.replaceChildren(
     h("div", { className: "sheet-top" }, heading,

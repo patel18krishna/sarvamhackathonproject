@@ -197,6 +197,7 @@ a { color: var(--ice); text-underline-offset: 3px; }
 .setting input { width: 1.500rem; height: 1.500rem; min-height: 0; accent-color: var(--ice); }
 .setting label { margin: 0; padding: .3rem 0; cursor: pointer; }
 .setting label .small { display: block; font-weight: 400; }
+.setting-line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-top: 1rem; }
 .filters { display: flex; gap: .5rem; }
 .filters button { min-height: 2.75rem; padding: 0 1rem; border: 1px solid #6d8bc6; border-radius: 99px; background: #0b1739; }
 .filters button[aria-pressed=true] { border-color: var(--ice); background: var(--ice); color: #06122f; font-weight: 700; }

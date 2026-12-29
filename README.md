@@ -24,7 +24,7 @@ Resolution: *I will pause before an ad spends my money.*
 ## How it works
 
 1. **Freeze.** Share a screenshot of the ad. The item and price are read for you, and you can correct them. The item is frozen in a block of ice.
-2. **Answer.** Two short, kind questions about why you want it. Type, or speak.
+2. **Answer.** Two short, kind questions about why you want it, in English or Hindi. Type, or speak.
 3. **Meet your trigger.** See which character was pulling you.
 4. **Wait.** The ice melts over 48 hours. If the same ad gets you again, the block grows a layer of frost and shows how often you have seen it.
 5. **Decide.** *Let it go* and the ice shatters into coins that fill your jar. *Still want it* and the ice melts away: chosen, not chased.
@@ -38,6 +38,7 @@ Resolution: *I will pause before an ad spends my money.*
 
 ### Also in the app
 
+- **Hindi or English.** Pick a language and Sarvam writes the questions in it, reads them aloud and writes down your spoken answers.
 - **No account needed.** Try everything as a guest. Sign up later and what you have moves in, once.
 - **In step on every device** when you log in, and it keeps working offline.
 - **Edit, delete and undo**, a history you can filter, and one goal after another.
@@ -181,7 +182,8 @@ python scripts/read_ad.py path/to/ad.png
 | `SARVAM_API_KEY` | none | Required for the Sarvam features |
 | `VOICE_INPUT` | off | `on` shows the Speak buttons |
 | `VOICE_OUTPUT` | off | `on` shows the play buttons |
-| `VOICE_SPEAKER` | `aparna_en_companion` | Bulbul voice |
+| `VOICE_SPEAKER` | `aparna_en_companion` | Bulbul voice for English |
+| `VOICE_SPEAKER_HINDI` | `roopa_hi_companion` | Bulbul voice for Hindi |
 | `RATE_LIMIT_PER_MINUTE` | 20 | Requests per minute from one IP address |
 | `DAILY_SARVAM_CALLS` | 300 | Daily calls for all visitors, without voice |
 | `DAILY_VOICE_CALLS` | 100 | Daily voice calls for all visitors |
@@ -219,7 +221,7 @@ The full version is on the [privacy page](https://frost-jar.onrender.com/privacy
 
 ## Limits
 
-- Voice and questions are in English only for now.
+- The questions, voice and trigger screens work in English and Hindi. The other screens, and messages when something goes wrong, are in English.
 - Screenshots must be PNG or JPG, up to 5 MB. Recordings stop at 25 seconds.
 - The microphone needs HTTPS, except on localhost.
 - Items are matched by name, so two different names for one product count as two items.

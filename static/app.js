@@ -4,6 +4,7 @@ import * as cloud from "./cloud.js";
 import * as data from "./data.js";
 import { commit, state } from "./data.js";
 import * as store from "./store.js";
+import { inWords, language, LANGUAGES, setLanguage, words } from "./words.js";
 import { $, busy, button, calm, clearToast, closeSheet, field, flow, form as simpleForm, h, justShown, newFlow, notice, onSheet, rupees, setCalm, sheet, show, toast, tween, view, wait } from "./ui.js";
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -85,11 +86,12 @@ const MIC_PROBLEMS = {
 
 /** A button that records one spoken answer and adds the words to a text box. */
 function micButton(field, question) {
-  const label = h("span", {}, "Speak");
+  const say = words();
+  const label = h("span", {}, say.speak);
   const hint = h("span", { className: "small", role: "status" });
   let recorder = null;
   let startedAt = 0;
-  const idle = () => { label.textContent = "Speak"; mic.disabled = false; mic.classList.remove("on"); delete mic.dataset.busy; };
+  const idle = () => { label.textContent = say.speak; mic.disabled = false; mic.classList.remove("on"); delete mic.dataset.busy; };
 
   async function record() {
     quiet();
@@ -112,7 +114,7 @@ function micButton(field, question) {
     startedAt = Date.now();
     const tick = () => {
       const left = MAX_SPEAK_SECONDS - Math.floor((Date.now() - startedAt) / 1000);
-      if (left <= 0) recorder.stop(); else label.textContent = `Stop (${left}s)`;
+      if (left <= 0) recorder.stop(); else label.textContent = `${say.stop} (${left}s)`;
     };
     const timer = setInterval(tick, 250);
     const stop = () => { if (recorder.state !== "inactive") recorder.stop(); };
@@ -131,15 +133,16 @@ function micButton(field, question) {
   }
 
   async function send(blob) {
-    if (Date.now() - startedAt < 800 || !blob.size) { idle(); hint.textContent = "We did not catch that. Try again or type."; return; }
+    if (Date.now() - startedAt < 800 || !blob.size) { idle(); hint.textContent = say.missed; return; }
     mic.disabled = true;
-    label.textContent = "Listening…";
+    label.textContent = say.listening;
     const form = new FormData();
     form.append("file", blob, "answer");
+    form.append("language", language());
     try {
       const { transcript } = await api("api/transcribe", form);
       field.value = [field.value.trim(), transcript].filter(Boolean).join(" ").slice(0, field.maxLength);
-      hint.textContent = "Written by Sarvam Saaras from your voice. Edit anything that looks off.";
+      hint.textContent = say.written;
     } catch (error) {
       hint.textContent = error.message;
     }
@@ -147,7 +150,7 @@ function micButton(field, question) {
   }
 
   const mic = h("button", {
-    type: "button", ariaLabel: `Speak your answer: ${question}`,
+    type: "button", ariaLabel: `${say.speak}: ${question}`,
     onclick: () => {
       if (recorder?.state !== "recording") record();
       else if (Date.now() - startedAt > 500) recorder.stop(); // not the second half of a double-click
@@ -174,7 +177,7 @@ function playButton(name, text) {
     player.disabled = true;
     label.textContent = "Loading…";
     try {
-      url = url || URL.createObjectURL(await api("api/speak", { text }, "blob"));
+      url = url || URL.createObjectURL(await api("api/speak", { text, language: language() }, "blob"));
     } catch (error) {
       if (mine === audioTurn) { idle(); hint.textContent = error.message; }
       return;
@@ -286,6 +289,7 @@ function editItem({ name, adName, price, mrp, urgency, thumb, read, problem, ret
   h("label", { htmlFor: "item-price" }, "Price in rupees"), priceInput,
   mrp && h("p", { className: "small" }, `The ad shows ${rupees.format(mrp)} as the original price.`),
   urgency && h("p", { className: "small" }, `The ad says: “${urgency}”`),
+  h("div", { className: "setting-line" }, h("span", { id: "question-language" }, "Ask me questions in"), languageChoice()),
   h("button", { type: "submit", className: "primary" }, art.icon("flake"), "Freeze it"));
   show(read ? "Is this right?" : "What caught your eye?",
     problem && notice(problem),
@@ -296,8 +300,20 @@ function editItem({ name, adName, price, mrp, urgency, thumb, read, problem, ret
 
 /* ---------- 2. ask ---------- */
 
-const OUR_QUESTIONS = ["What was going on when you saw this ad?", "What would you use it for, and what do you use today?"];
-const facts = (item) => ({ item: item.name, price: item.price, urgency_text: item.urgency, seen_count: item.seen });
+function languageChoice() {
+  const row = h("div", { className: "filters", role: "group" }, Object.entries(LANGUAGES).map(([key, name]) =>
+    h("button", { type: "button", lang: key, id: `language-${key}`, onclick: () => { setLanguage(key); mark(); } }, name)));
+  row.setAttribute("aria-labelledby", "question-language");
+  const mark = () => Object.keys(LANGUAGES).forEach((key, i) => { row.children[i].ariaPressed = String(key === language()); });
+  mark();
+  return row;
+}
+/** Show a screen in the chosen language. */
+function showInWords(title, ...content) {
+  show(title, ...content);
+  sheet.lang = language();
+}
+const facts = (item) => ({ item: item.name, price: item.price, urgency_text: item.urgency, seen_count: item.seen, language: language() });
 
 async function frost(item) {
   const mine = flow();
@@ -308,7 +324,7 @@ async function frost(item) {
   show(item.layers > 1 ? "Another layer of frost" : "Freezing…",
     h("div", { className: "stage" }, ice),
     h("p", { className: "center" }, item.layers > 1 ? `${seenText(item.seen)}. The 48 hour clock keeps running.` : "It will thaw over 48 hours. Nothing to decide until then."));
-  const questions = api("api/questions", facts(item)).then((r) => ({ list: r.questions }), (e) => ({ list: OUR_QUESTIONS, problem: e.message }));
+  const questions = api("api/questions", facts(item)).then((r) => ({ list: r.questions }), (e) => ({ list: words().ours, problem: e.message }));
   await tween(1500, (t) => ice.setMelt(1 + (target - 1) * t));
   await wait(700);
   const result = await questions;
@@ -317,43 +333,46 @@ async function frost(item) {
 
 async function askAgain(item) {
   const mine = flow();
-  show("Two quick questions", busy("Sarvam 105B is thinking of two questions."));
+  showInWords(words().title, busy(words().thinking));
   let result;
-  try { result = { list: (await api("api/questions", facts(item))).questions }; } catch (e) { result = { list: OUR_QUESTIONS, problem: e.message }; }
+  try { result = { list: (await api("api/questions", facts(item))).questions }; } catch (e) { result = { list: words().ours, problem: e.message }; }
   if (mine === flow()) ask(item, result);
 }
 
 function ask(item, { list, problem }) {
+  const say = words();
+  const other = language() === "hi" ? "en" : "hi";
   const fields = list.map((question, i) => h("textarea", { id: `answer-${i}`, rows: 2, maxLength: 500 }));
   const hint = h("p", { className: "small", role: "alert" });
   const canSpeak = features.listen && state.profile.voice && recordingType();
   const form = h("form", {
     onsubmit: (event) => {
       event.preventDefault();
-      if (form.querySelector("[data-busy]")) { hint.textContent = "Your spoken answer is not finished. Stop the recording, or give it a moment."; return; }
+      if (form.querySelector("[data-busy]")) { hint.textContent = say.unfinished; return; }
       const answers = list.map((question, i) => ({ question, answer: fields[i].value.trim() })).filter((a) => a.answer);
-      if (!answers.length) { hint.textContent = "A few words for either question is enough."; fields[0].focus(); return; }
+      if (!answers.length) { hint.textContent = say.needOne; fields[0].focus(); return; }
       store.setAnswers(item, answers);
       commit();
       askPrism(item, answers);
     },
   },
   list.map((question, i) => [h("label", { htmlFor: `answer-${i}` }, question), fields[i], canSpeak && micButton(fields[i], question)]),
-  canSpeak && h("p", { className: "small" }, "Recordings are sent to Sarvam Saaras to be written down. We do not keep them."),
+  canSpeak && h("p", { className: "small" }, say.recordings),
   hint,
-  h("button", { type: "submit", className: "primary" }, "See what pulled me"),
-  button("Skip and pick the trigger myself", () => pick(item), "quiet"));
-  show("Two quick questions", problem && notice(problem),
+  h("button", { type: "submit", className: "primary" }, say.submit),
+  button(say.skip, () => pick(item), "quiet"));
+  showInWords(say.title, problem && notice(problem),
     problem && button("Ask Sarvam again", () => askAgain(item), "quiet"),
-    h("p", { className: "small" }, problem ? "No right answers, and one is enough. These are our own questions, not from Sarvam." : "No right answers, and one is enough. Questions written by Sarvam 105B for this item."),
-    playButton("Hear the questions", list.join(" ")), form);
+    h("p", { className: "small" }, problem ? say.byUs : say.bySarvam),
+    playButton(say.hear, list.join(" ")), form,
+    h("button", { type: "button", className: "quiet", lang: other, onclick: () => { setLanguage(other); askAgain(item); } }, other === "hi" ? "हिन्दी में पूछें" : "Ask me in English"));
 }
 
 /* ---------- 3. meet the trigger ---------- */
 
 async function askPrism(item, answers) {
   const mine = flow();
-  show("Who is behind this?", busy("Sarvam Prism is reading your answers."));
+  showInWords(words().who, busy(words().reading));
   try {
     const result = await api("api/trigger", { ...facts(item), answers });
     if (mine !== flow()) return;
@@ -367,26 +386,27 @@ async function askPrism(item, answers) {
 
 function reveal(item, sarvam) {
   const name = store.triggerOf(item);
-  const who = GUIDE[name];
+  const who = inWords(name, GUIDE[name]);
+  const say = words();
   const creature = art.character(name);
   creature.classList.add("arrive");
   const percent = sarvam && Math.round((sarvam.probabilities[name] || 0) * 100);
-  show(`Meet ${who.name}`,
+  showInWords(say.meet(who.name),
     h("div", { className: "stage" }, creature),
     h("p", { className: "center pull" }, who.pull),
     h("p", { className: "center" }, who.line),
-    h("p", { className: "small center" }, sarvam ? `Sarvam Prism read your answers: ${percent}% ${who.name}.` : "You picked this one."),
-    button("Into the freezer", () => { closeSheet(); dropIn(item); }, "primary"),
-    calendarButton(item),
-    button("Feels wrong? Pick another", () => pick(item), "quiet"));
+    h("p", { className: "small center" }, sarvam ? say.percent(percent, who.name) : say.picked),
+    button(say.keep, () => { closeSheet(); dropIn(item); }, "primary"),
+    calendarButton(item, say.calendar),
+    button(say.another, () => pick(item), "quiet"));
 }
 
 function pick(item, problem, retry) {
-  show("Which one feels closest?", problem && notice(problem),
+  showInWords(words().closest, problem && notice(problem),
     retry && button("Try Sarvam again", retry, "quiet"),
     h("div", { className: "picker" }, store.TRIGGERS.map((name) =>
       h("button", { type: "button", onclick: () => { store.setTrigger(item, name, "you"); commit(); reveal(item); } },
-        art.character(name), h("strong", {}, GUIDE[name].name), h("span", {}, GUIDE[name].pull)))));
+        art.character(name), h("strong", {}, GUIDE[name].name), h("span", {}, inWords(name, GUIDE[name]).pull)))));
 }
 
 function dropIn(item) {
@@ -399,8 +419,6 @@ function dropIn(item) {
 }
 
 /* ---------- 4 and 5. thaw and decide ---------- */
-
-const REMINDER = "Two days on, how does it feel? Both answers are good ones.";
 
 function openItem(item) {
   const ice = art.iceBlock(item);
@@ -415,8 +433,8 @@ function openItem(item) {
     answers.length > 0 && h("div", { className: "said" }, h("h3", {}, "What you said then"),
       answers.map((a) => [h("p", { className: "small" }, a.question), h("p", {}, a.answer)])),
     !ready && h("p", { className: "center" }, "Still thawing. You can decide when the ice has melted."),
-    ready && h("p", { className: "center" }, REMINDER),
-    ready && playButton("Hear this", REMINDER),
+    ready && h("p", { className: "center", lang: language() }, words().reminder),
+    ready && playButton(words().hearThis, words().reminder),
     ready && h("div", { className: "choices" },
       button("Let it go", () => letGo(item, stage, ice), "choice"),
       button("Still want it", () => choose(item, stage, ice), "choice")),
@@ -473,7 +491,7 @@ function correct(item, back) {
 }
 
 /* A calendar file with one event when the 48 hours are over. Made here, sent nowhere. */
-const calendarButton = (item) => button("Add the 48-hour reminder to my calendar", () => {
+const calendarButton = (item, label = "Add the 48-hour reminder to my calendar") => button(label, () => {
   const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d+/g, "");
   const safe = (text) => text.replace(/[\\;,]/g, "\\$&").replace(/\s+/g, " ");
   const at = item.frozenAt + store.HOLD_MS;

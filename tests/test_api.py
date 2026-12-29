@@ -21,6 +21,7 @@ class FakeSarvam:
         self.result = {"item_name": "Earbuds", "price_inr": 2499, "urgency_text": "Only today!"}
         self.statuses = ["pending", "completed"]
         self.content = '```json\n{"questions": ["How did you feel?", "What do you use now?"]}\n```'
+        self.hindi = '{"questions": ["यह देखकर कैसा लगा?", "अभी क्या इस्तेमाल करते हैं?"]}'
         self.choice = "siren"
         self.error = None
         self.doc_ai = NS(extract=self._extract, get_status=self._status, get_results=self._results)
@@ -48,7 +49,8 @@ class FakeSarvam:
 
     def _chat(self, **kwargs):
         self._log("chat", kwargs)
-        return NS(choices=[NS(message=NS(content=self.content))])
+        hindi = "Devanagari" in kwargs["messages"][0]["content"]
+        return NS(choices=[NS(message=NS(content=self.hindi if hindi else self.content))])
 
     def _hear(self, **kwargs):
         self._log("hear", kwargs)
@@ -245,6 +247,24 @@ def test_voice_limit_leaves_the_main_flow_alone(api, monkeypatch):
     assert say(api).status_code == 200
     assert code(say(api)) == "daily_cap"
     assert api.post("/api/questions", json=AD).status_code == 200
+
+
+def test_hindi_reaches_every_call(api, fake, monkeypatch):
+    monkeypatch.setenv("VOICE_INPUT", "on")
+    monkeypatch.setenv("VOICE_OUTPUT", "on")
+    assert api.post("/api/questions", json={**AD, "language": "hi"}).json()["questions"][0] == "यह देखकर कैसा लगा?"
+    api.post("/api/transcribe", files={"file": ("answer", WEBM)}, data={"language": "hi"})
+    for language in ("hi", "en"):  # the same text in another voice is a new recording
+        api.post("/api/speak", json={"text": "नमस्ते", "language": language})
+    heard, hindi, english = (kwargs for _, kwargs in fake.calls[1:])
+    assert heard["language_code"] == hindi["language_code"] == "hi-IN" and "_hi_" in hindi["speaker"]
+    assert english["language_code"] == "en-IN" and "_en_" in english["speaker"]
+    assert code(api.post("/api/questions", json={**AD, "language": "xx"})) == "invalid"
+
+
+def test_english_questions_are_not_passed_off_as_hindi(api, fake):
+    fake.hindi = fake.content
+    assert code(api.post("/api/questions", json={**AD, "language": "hi"})) == "sarvam_failed"
 
 
 def test_speak(api, fake, monkeypatch):

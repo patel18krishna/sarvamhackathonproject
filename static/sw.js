@@ -1,7 +1,7 @@
 // Lets the app open without a connection. It keeps only the files listed here: never
 // an /api answer, never anything from the account, never another site.
 const CACHE = "frostjar-1";
-const SHELL = ["/", "/style.css", "/app.js", "/account.js", "/art.js", "/cloud.js", "/data.js", "/store.js", "/ui.js",
+const SHELL = ["/", "/style.css", "/app.js", "/account.js", "/art.js", "/cloud.js", "/data.js", "/store.js", "/ui.js", "/words.js",
   "/icon.svg", "/icon-192.png", "/manifest.webmanifest", "/help.html", "/privacy.html", "/terms.html", "/why.html", "/why.js"];
 
 // While the free server wakes up, its host answers with a page of its own. Do not keep that one.

@@ -5,10 +5,10 @@ import logging
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -139,11 +139,15 @@ def call_sarvam(who: str, work, fallback: str, cap: Optional[DailyCap] = None):
         raise Problem(502, "sarvam_failed", fallback) from None
 
 
+Language = Literal["en", "hi"]
+
+
 class Ad(BaseModel):
     item: str = Field(min_length=1, max_length=120)
     price: float = Field(gt=0, lt=1e9)
     urgency_text: Optional[str] = Field(default=None, max_length=200)
     seen_count: int = Field(default=1, ge=1, le=9999)
+    language: Language = "en"  # for the questions
 
     def facts(self) -> dict:
         return {
@@ -196,7 +200,7 @@ def read_ad(file: UploadFile = File(...), who: str = Depends(person), client=Dep
 def questions(ad: Ad, who: str = Depends(person), client=Depends(get_client)):
     result = call_sarvam(
         who,
-        lambda: sarvam.ask_questions(client, ad.facts()),
+        lambda: sarvam.ask_questions(client, ad.facts(), ad.language),
         "Sarvam could not write questions just now. Here are two of our own.",
     )
     return {"questions": result}
@@ -214,7 +218,7 @@ def trigger(reasons: Reasons, who: str = Depends(person), client=Depends(get_cli
 
 
 @app.post("/api/transcribe", dependencies=[needs("VOICE_INPUT")])
-def transcribe(file: UploadFile = File(...), who: str = Depends(person), client=Depends(get_client)):
+def transcribe(file: UploadFile = File(...), language: Language = Form("en"), who: str = Depends(person), client=Depends(get_client)):
     audio = file.file.read(MAX_AUDIO_BYTES + 1)
     if len(audio) > MAX_AUDIO_BYTES:
         raise Problem(413, "too_big", "That recording is too long. Try a shorter one, or type.")
@@ -226,7 +230,7 @@ def transcribe(file: UploadFile = File(...), who: str = Depends(person), client=
         raise Problem(415, "not_audio", "We could not use that recording. Please type your answer.")
     words = call_sarvam(
         who,
-        lambda: sarvam.hear(client, audio, mime),
+        lambda: sarvam.hear(client, audio, mime, language),
         "Sarvam could not hear that just now. Please type your answer.",
         app.state.voice_cap,
     )
@@ -235,20 +239,22 @@ def transcribe(file: UploadFile = File(...), who: str = Depends(person), client=
 
 class Speech(BaseModel):
     text: str = Field(min_length=1, max_length=450)  # two questions; too short to be a free voice service
+    language: Language = "en"
 
 
 @app.post("/api/speak", dependencies=[needs("VOICE_OUTPUT")])
 def speak(speech: Speech, who: str = Depends(person), client=Depends(get_client)):
-    audio = app.state.spoken.get(speech.text)
+    audio = app.state.spoken.get((speech.language, speech.text))
     if audio is None:
-        speaker = os.environ.get("VOICE_SPEAKER") or "aparna_en_companion"
+        hindi = speech.language == "hi"
+        speaker = os.environ.get("VOICE_SPEAKER_HINDI" if hindi else "VOICE_SPEAKER") or ("roopa_hi_companion" if hindi else "aparna_en_companion")
         audio = call_sarvam(
             who,
-            lambda: sarvam.speak(client, speech.text, speaker),
+            lambda: sarvam.speak(client, speech.text, speaker, speech.language),
             "Sarvam could not read this aloud just now.",
             app.state.voice_cap,
         )
-        app.state.spoken.put(speech.text, audio)
+        app.state.spoken.put((speech.language, speech.text), audio)
     return Response(audio, media_type="audio/mpeg")
 
 
