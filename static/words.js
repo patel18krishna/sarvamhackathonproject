@@ -40,6 +40,7 @@ const WORDS = {
     closest: "Which one feels closest?",
     reminder: "Two days on, how does it feel? Both answers are good ones.",
     hearThis: "Hear this",
+    loading: "Loading…", readBy: "Read aloud by Sarvam Bulbul.",
   },
   hi: {
     title: "दो छोटे सवाल",
@@ -67,6 +68,7 @@ const WORDS = {
     closest: "कौन सबसे क़रीब लगता है?",
     reminder: "दो दिन हो गए। अब कैसा लग रहा है? दोनों जवाब सही हैं।",
     hearThis: "इसे सुनें",
+    loading: "ला रहे हैं…", readBy: "Sarvam Bulbul की आवाज़।",
   },
 };
 export const words = () => WORDS[now];

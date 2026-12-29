@@ -162,6 +162,7 @@ function micButton(field, question) {
 /** A button that reads text aloud. A second tap stops it. */
 function playButton(name, text) {
   if (!features.speak || !state.profile.voice) return null;
+  const say = words();
   const label = h("span", {}, name);
   const hint = h("span", { className: "small", role: "status" });
   let url = null; // kept, so playing again costs nothing
@@ -175,7 +176,7 @@ function playButton(name, text) {
     stopAudio = idle;
     hint.textContent = "";
     player.disabled = true;
-    label.textContent = "Loading…";
+    label.textContent = say.loading;
     try {
       url = url || URL.createObjectURL(await api("api/speak", { text, language: language() }, "blob"));
     } catch (error) {
@@ -193,8 +194,8 @@ function playButton(name, text) {
       player.disabled = false;
       player.classList.add("on");
       face("stop");
-      label.textContent = "Stop";
-      hint.textContent = "Read aloud by Sarvam Bulbul.";
+      label.textContent = say.stop;
+      hint.textContent = say.readBy;
     } catch {
       if (mine !== audioTurn) return;
       idle();
